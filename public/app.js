@@ -2617,31 +2617,102 @@ let activeDeliverableId = null;
 // Add deliverable button handler
 if (subAddDeliverableBtn) {
   subAddDeliverableBtn.addEventListener('click', () => {
-    const title = prompt('Enter deliverable title:');
-    if (!title) return;
+    // Show inline modal for deliverable creation
+    const modalOverlay = document.createElement('div');
+    modalOverlay.style.cssText = `
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0,0,0,0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    `;
     
-    const projectName = prompt('Enter project name:');
-    if (!projectName) return;
+    const modalBox = document.createElement('div');
+    modalBox.style.cssText = `
+      background: white;
+      padding: 24px;
+      border-radius: 8px;
+      max-width: 400px;
+      width: 90%;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+    `;
     
-    const dueDate = prompt('Enter due date (YYYY-MM-DD):');
+    modalBox.innerHTML = `
+      <h3 style="margin-top:0;">Create New Deliverable</h3>
+      <div style="margin-bottom:12px;">
+        <label style="display:block;margin-bottom:4px;font-weight:500;">Title:</label>
+        <input type="text" id="new-deliverable-title" placeholder="Enter deliverable title" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+      </div>
+      <div style="margin-bottom:12px;">
+        <label style="display:block;margin-bottom:4px;font-weight:500;">Project Name:</label>
+        <input type="text" id="new-deliverable-project" placeholder="Enter project name" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+      </div>
+      <div style="margin-bottom:16px;">
+        <label style="display:block;margin-bottom:4px;font-weight:500;">Due Date:</label>
+        <input type="date" id="new-deliverable-due" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button id="modal-cancel" style="padding:8px 16px;background:#ccc;border:none;border-radius:4px;cursor:pointer;">Cancel</button>
+        <button id="modal-save" style="padding:8px 16px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;">Create Deliverable</button>
+      </div>
+    `;
     
-    const newId = 'deliv-' + Date.now();
-    const newDeliverable = {
-      id: newId,
-      subcontractorId: activeSubId,
-      projectId: projectName.toLowerCase().replace(/\s+/g, '-'),
-      projectName: projectName,
-      title: title,
-      requestedDate: new Date().toISOString().slice(0, 10),
-      dueDate: dueDate || new Date().toISOString().slice(0, 10),
-      status: 'not-started',
-      progressPercent: 0,
-      chats: []
+    modalOverlay.appendChild(modalBox);
+    document.body.appendChild(modalOverlay);
+    
+    const titleInput = modalBox.querySelector('#new-deliverable-title');
+    const projectInput = modalBox.querySelector('#new-deliverable-project');
+    const dueInput = modalBox.querySelector('#new-deliverable-due');
+    const saveBtn = modalBox.querySelector('#modal-save');
+    const cancelBtn = modalBox.querySelector('#modal-cancel');
+    
+    // Set default due date to today
+    dueInput.value = new Date().toISOString().slice(0, 10);
+    titleInput.focus();
+    
+    const cleanup = () => {
+      modalOverlay.remove();
     };
     
-    subcontractorDeliverables.push(newDeliverable);
-    renderSubDeliverables();
-    selectSubDeliverable(newId);
+    saveBtn.addEventListener('click', () => {
+      const title = titleInput.value.trim();
+      const projectName = projectInput.value.trim();
+      const dueDate = dueInput.value;
+      
+      if (!title || !projectName) {
+        alert('Please fill in title and project name');
+        return;
+      }
+      
+      const newId = 'deliv-' + Date.now();
+      const newDeliverable = {
+        id: newId,
+        subcontractorId: activeSubId,
+        projectId: projectName.toLowerCase().replace(/\s+/g, '-'),
+        projectName: projectName,
+        title: title,
+        requestedDate: new Date().toISOString().slice(0, 10),
+        dueDate: dueDate || new Date().toISOString().slice(0, 10),
+        status: 'not-started',
+        progressPercent: 0,
+        chats: []
+      };
+      
+      subcontractorDeliverables.push(newDeliverable);
+      cleanup();
+      renderSubDeliverables();
+      selectSubDeliverable(newId);
+    });
+    
+    cancelBtn.addEventListener('click', cleanup);
+    modalOverlay.addEventListener('click', (e) => {
+      if (e.target === modalOverlay) cleanup();
+    });
   });
 }
 
