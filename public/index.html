@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>RCE OneStopShop Portal</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- LOGIN & WELCOME SCREEN -->
+  <div id="login-screen">
+    <div style="max-width:900px;margin:0 auto;padding:40px 20px;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center;">
+        <!-- Left side: Welcome info -->
+        <div>
+          <h1 style="font-size:2.2rem;margin-bottom:16px;color:var(--primary);">Roberts Civil Engineering</h1>
+          <p style="font-size:1.1rem;color:var(--text-muted);margin-bottom:32px;line-height:1.6;">
+            The One-Stop Shop for Project Management, Client Collaboration, and Team Coordination
+          </p>
+          
+          <div style="display:flex;flex-direction:column;gap:16px;margin-bottom:32px;">
+            <div style="display:flex;gap:12px;align-items:flex-start;">
+              <span style="font-size:1.5rem;color:var(--primary);flex-shrink:0;">📋</span>
+              <div>
+                <h4 style="margin:0 0 4px 0;">Project Management</h4>
+                <p style="margin:0;font-size:0.9rem;color:var(--text-muted);">Track projects, manage budgets, and monitor progress</p>
+              </div>
+            </div>
+            
+            <div style="display:flex;gap:12px;align-items:flex-start;">
+              <span style="font-size:1.5rem;color:var(--primary);flex-shrink:0;">🤝</span>
+              <div>
+                <h4 style="margin:0 0 4px 0;">Client Collaboration</h4>
+                <p style="margin:0;font-size:0.9rem;color:var(--text-muted);">Communicate with clients and share updates</p>
+              </div>
+            </div>
+            
+            <div style="display:flex;gap:12px;align-items:flex-start;">
+              <span style="font-size:1.5rem;color:var(--primary);flex-shrink:0;">🔧</span>
+              <div>
+                <h4 style="margin:0 0 4px 0;">Subcontractor Management</h4>
+                <p style="margin:0;font-size:0.9rem;color:var(--text-muted);">Coordinate with subcontractors seamlessly</p>
+              </div>
+            </div>
+            
+            <div style="display:flex;gap:12px;align-items:flex-start;">
+              <span style="font-size:1.5rem;color:var(--primary);flex-shrink:0;">📊</span>
+              <div>
+                <h4 style="margin:0 0 4px 0;">Task Dashboard</h4>
+                <p style="margin:0;font-size:0.9rem;color:var(--text-muted);">View and manage your assigned tasks</p>
+              </div>
+            </div>
+          </div>
+          
+          <div style="padding:16px;background:#cdeee3;border-radius:6px;border-left:4px solid var(--primary);">
+            <p style="margin:0;color:var(--text-main);font-size:0.9rem;">
+              <strong>Sign in</strong> to access your projects, collaborate with your team, and manage all your work in one place.
+            </p>
+          </div>
+        </div>
+        
+        <!-- Right side: Login form -->
+        <div>
+          <div style="background:white;padding:32px;border-radius:12px;box-shadow:var(--shadow-soft);border:1px solid var(--border);">
+            <h2 style="margin-top:0;text-align:center;color:var(--primary);">Sign In</h2>
+            
+            <form id="login-form">
+              <label for="login-email" style="display:block;margin-bottom:4px;font-weight:500;">Email</label>
+              <input type="email" id="login-email" required placeholder="you@example.com" style="width:100%;margin-bottom:16px;padding:10px;border:1px solid var(--border);border-radius:6px;font-size:0.95rem;" />
+
+              <label for="login-password" style="display:block;margin-bottom:4px;font-weight:500;">Password</label>
+              <input type="password" id="login-password" required placeholder="••••••••" style="width:100%;margin-bottom:20px;padding:10px;border:1px solid var(--border);border-radius:6px;font-size:0.95rem;" />
+
+              <button type="submit" id="login-submit" style="width:100%;padding:12px;background:var(--primary);color:white;border:none;border-radius:6px;font-size:0.95rem;font-weight:600;cursor:pointer;margin-bottom:12px;">Log In</button>
+              <div id="login-error" style="text-align:center;color:#d9534f;font-size:0.85rem;min-height:20px;"></div>
+            </form>
+
+            <div style="margin-top:24px;padding-top:20px;border-top:1px solid var(--border);">
+              <p style="font-size:0.85rem;font-weight:600;margin:0 0 12px 0;">Demo Accounts:</p>
+              <ul style="margin:0;padding-left:20px;font-size:0.8rem;line-height:1.8;color:var(--text-muted);">
+                <li><strong>Employee:</strong><br/>employee@rce.com / employee123</li>
+                <li><strong>Client:</strong><br/>oakridge.client@example.com / client123</li>
+                <li><strong>Subcontractor:</strong><br/>survco@example.com / sub123</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN PORTAL -->
+  <div class="app-shell" id="portal-shell" style="display:none;">
+    <header>
+      <div class="app-title">
+        <h1>RCE OneStopShop Portal</h1>
+        <span id="portal-subtitle">
+          Internal Project Management • Client View • Subcontractor View
+        </span>
+      </div>
+      <div class="role-selector">
+        <div id="logged-in-as" style="font-size:0.78rem;color:var(--text-muted);text-align:right;">
+          <!-- filled by JS -->
+        </div>
+        <div class="role-buttons">
+          <button id="btn-employee">Employee View</button>
+          <button id="btn-dashboard">My Dashboard</button>
+          <button class="secondary" id="btn-client">Client View</button>
+          <button class="secondary" id="btn-subcontractor">Subcontractor View</button>
+          <button class="secondary" id="btn-logout">Log out</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- MY DASHBOARD VIEW (Employee only) -->
+      <section id="dashboard-view" class="view">
+        <div class="view-title">My Dashboard – Your Assigned Tasks</div>
+        <div id="dashboard-empty" class="empty-state">No tasks assigned to you yet.</div>
+        <div id="dashboard-tasks" style="display:none;">
+          <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px;">
+            Organize your tasks by phase. Drag cards between sections. Create new tasks or sections as needed.
+          </div>
+          <div class="kanban-board" id="dashboard-kanban-board"></div>
+          <div id="dashboard-board-controls" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;"></div>
+        </div>
+      </section>
+
+      <!-- EMPLOYEE VIEW -->
+      <section id="employee-view" class="view">
+        <div class="view-title">Employee Only – Internal Project Status & Billing</div>
+        <div class="layout">
+          <section class="project-list">
+            <div class="project-list-header">
+              <h2>Your Team's Active Projects</h2>
+              <small id="emp-project-count"></small>
+            </div>
+            <div class="project-items" id="emp-project-list"></div>
+          </section>
+
+          <section class="detail-card">
+            <div class="detail-header">
+              <div class="detail-title">
+                <h2 id="emp-detail-title">Select a project</h2>
+                <span id="emp-detail-subtitle">Project info, billing, tasking, and communications will appear here.</span>
+              </div>
+              <div class="detail-badge" id="emp-detail-badge" style="display:none;"></div>
+            </div>
+
+            <div class="tabs">
+              <div class="tab active" data-emp-tab="info">Project Info</div>
+              <div class="tab" data-emp-tab="documents">Documents</div>
+              <div class="tab" data-emp-tab="billing">Billing</div>
+              <div class="tab" data-emp-tab="tasks">Phase Tasks</div>
+              <div class="tab" data-emp-tab="tracker">Phase Tracker</div>
+              <div class="tab" data-emp-tab="subcomms">Subcontractor Comms</div>
+              <div class="tab" data-emp-tab="clientcomms">Client Comms</div>
+            </div>
+
+            <div class="tab-panel active" id="emp-panel-info">
+              <div class="info-grid" id="emp-info-grid"></div>
+            </div>
+
+            <div class="tab-panel" id="emp-panel-documents">
+              <div style="margin-bottom:16px;">
+                <h3 style="margin-top:0;">Project Documents</h3>
+                <input type="file" id="emp-doc-upload" multiple style="display:none;">
+                <div style="display:flex;gap:8px;margin-bottom:12px;">
+                  <button id="emp-doc-upload-btn" style="padding:8px 12px;font-size:0.85rem;">+ Upload Document</button>
+                  <button id="emp-doc-create-section-btn" style="padding:8px 12px;font-size:0.85rem;">+ Create Section</button>
+                </div>
+              </div>
+              <div id="emp-documents-container" style="display:flex;flex-direction:column;gap:12px;"></div>
+            </div>
+
+            <div class="tab-panel" id="emp-panel-billing">
+              <div class="kpi-row" id="emp-billing-kpis"></div>
+              <div id="emp-billing-details"></div>
+              <div class="badge" id="emp-dnb-badge" style="display:none;">
+                ⚠ One or more phases are above 90% of budget – review before approving more time.
+              </div>
+            </div>
+
+            <div class="tab-panel" id="emp-panel-tasks">
+  <div class="empty-state" id="emp-tasks-empty">
+    No tasks found for this project yet.
+  </div>
+
+  <div id="emp-tasks-board-wrapper" style="display:none;">
+    <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px;">
+      Drag cards between phases. Status and comments are stored locally in this demo.
+    </div>
+    <div class="kanban-board" id="emp-tasks-board"></div>
+  </div>
+</div>
+
+            <div class="tab-panel" id="emp-panel-tracker">
+              <div class="empty-state" id="emp-tracker-empty">Tracker will populate from task statuses.</div>
+              <div id="emp-tracker-content" style="display:none;">
+                <div style="font-size:0.8rem;margin-bottom:4px;">
+                  Phase summary bubbles are auto-generated from project phase tasking:
+                  <span class="tag">Red = Not Started</span>
+                  <span class="tag">Yellow = In Progress</span>
+                  <span class="tag">Green = Complete</span>
+                </div>
+                <div class="phase-bubbles" id="emp-phase-bubbles"></div>
+              </div>
+            </div>
+
+            <div class="tab-panel" id="emp-panel-subcomms">
+              <div class="chat-box" id="emp-sub-chat"></div>
+              <div class="chat-input-row">
+                <input id="emp-sub-input" type="text" class="small-input" placeholder="Type a note to subcontractor…" />
+                <button id="emp-sub-send" style="font-size:0.75rem;">Send</button>
+              </div>
+            </div>
+
+            <div class="tab-panel" id="emp-panel-clientcomms">
+              <div class="chat-box" id="emp-client-chat"></div>
+              <div class="chat-input-row">
+                <input id="emp-client-input" type="text" class="small-input" placeholder="Type a note to client…" />
+                <button id="emp-client-send" style="font-size:0.75rem;">Send</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- CLIENT VIEW -->
+      <section id="client-view" class="view">
+        <div class="view-title">Client Only – Project Billing & Progress</div>
+
+        <div style="margin-bottom:10px;font-size:0.8rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <span>Select Client:</span>
+          <select id="client-select"></select>
+        </div>
+
+        <div class="layout">
+          <section class="project-list">
+            <div class="project-list-header">
+              <h2>Your Projects</h2>
+              <small id="client-project-count"></small>
+            </div>
+            <div class="project-items" id="client-project-list"></div>
+          </section>
+
+          <section class="detail-card">
+            <div class="detail-header">
+              <div class="detail-title">
+                <h2 id="client-detail-title">Select a project</h2>
+                <span id="client-detail-subtitle">Retainer status, billing, and progress will appear here.</span>
+              </div>
+              <div class="detail-badge" id="client-detail-badge" style="display:none;"></div>
+            </div>
+
+            <div class="tabs">
+              <div class="tab active" data-client-tab="info">Project Info</div>
+              <div class="tab" data-client-tab="billing">Billing & Retainers</div>
+              <div class="tab" data-client-tab="progress">Progress Summary</div>
+              <div class="tab" data-client-tab="comms">Communication</div>
+            </div>
+
+            <div class="tab-panel active" id="client-panel-info">
+              <div class="info-grid" id="client-info-grid"></div>
+              <div class="badge" id="client-retainer-reminder" style="display:none;margin-top:8px;">
+                ⚠ Project will not start until the initial retainer is paid.
+              </div>
+            </div>
+
+            <div class="tab-panel" id="client-panel-billing">
+              <div class="kpi-row" id="client-billing-kpis"></div>
+              <div id="client-billing-details"></div>
+            </div>
+
+            <div class="tab-panel" id="client-panel-progress">
+              <div class="kpi-row" id="client-progress-kpis"></div>
+              <div class="phase-bubbles" id="client-phase-bubbles"></div>
+              <div style="font-size:0.78rem;margin-top:8px;">
+                Erosion monitoring reports and other recurring reports can be listed here for download.
+              </div>
+            </div>
+
+            <div class="tab-panel" id="client-panel-comms">
+              <div class="chat-box" id="client-chat-box"></div>
+              <div class="chat-input-row">
+                <input id="client-chat-input" type="text" class="small-input" placeholder="Send a message to your RCE team…" />
+                <button id="client-chat-send" style="font-size:0.75rem;">Send</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- SUBCONTRACTOR VIEW -->
+      <section id="subcontractor-view" class="view">
+        <div class="view-title">Subcontractor Only – Deliverables & Communication</div>
+
+        <div style="margin-bottom:10px;font-size:0.8rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <span>Select Subcontractor:</span>
+          <select id="sub-select"></select>
+        </div>
+
+        <div class="layout">
+          <section class="project-list">
+            <div class="project-list-header">
+              <h2>Your Deliverables</h2>
+              <small id="sub-deliverable-count"></small>
+            </div>
+            <div class="project-items" id="sub-deliverable-list"></div>
+          </section>
+
+          <section class="detail-card">
+            <div class="detail-header">
+              <div class="detail-title">
+                <h2 id="sub-detail-title">Select a deliverable</h2>
+                <span id="sub-detail-subtitle">Request details and communication will appear here.</span>
+              </div>
+              <div class="detail-badge" id="sub-detail-badge" style="display:none;"></div>
+            </div>
+
+            <div class="tabs">
+              <div class="tab active" data-sub-tab="info">Deliverable Info</div>
+              <div class="tab" data-sub-tab="progress">Progress</div>
+              <div class="tab" data-sub-tab="comms">Communication</div>
+            </div>
+
+            <div class="tab-panel active" id="sub-panel-info">
+              <div class="info-grid" id="sub-info-grid"></div>
+              <div style="margin-top:6px;font-size:0.78rem;">
+                In production, you can add an upload control here for signed/sealed drawings, reports, etc.
+              </div>
+            </div>
+
+            <div class="tab-panel" id="sub-panel-progress">
+              <div id="sub-progress-wrapper"></div>
+            </div>
+
+            <div class="tab-panel" id="sub-panel-comms">
+              <div class="chat-box" id="sub-chat-box"></div>
+              <div class="chat-input-row">
+                <input id="sub-chat-input" type="text" class="small-input" placeholder="Send an update to RCE…" />
+                <button id="sub-chat-send" style="font-size:0.75rem;">Send</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+<!-- Task Comments Modal -->
+<div id="task-modal" class="task-modal hidden">
+  <div id="task-modal-backdrop" class="task-modal-backdrop"></div>
+  <div class="task-modal-dialog">
+    <button id="task-modal-close" class="task-modal-close" aria-label="Close">
+      &times;
+    </button>
+
+    <h3 id="task-modal-title" class="task-modal-title"></h3>
+    <div id="task-modal-meta" class="task-modal-meta"></div>
+
+    <div id="task-modal-comments" class="task-modal-comments"></div>
+  </div>
+</div>
+  <script src="app.js"></script>
+</body>
+</html>

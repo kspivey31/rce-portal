@@ -1,0 +1,22 @@
+{
+  "name": "rce-portal",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "simulate-bootstrap": "node simulate_bootstrap.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.2.1",
+    "express-session": "^1.18.2"
+  }
+  ,
+  "devDependencies": {
+    "jsdom": "^21.1.0"
+  }
+}
