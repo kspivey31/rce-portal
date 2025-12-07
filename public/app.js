@@ -2609,32 +2609,53 @@ const subProgressWrapper = document.getElementById("sub-progress-wrapper");
 const subChatBox = document.getElementById("sub-chat-box");
 const subChatInput = document.getElementById("sub-chat-input");
 const subChatSend = document.getElementById("sub-chat-send");
+const subAddDeliverableBtn = document.getElementById("sub-add-deliverable-btn");
 
 let activeSubId = null;
 let activeDeliverableId = null;
 
+// Add deliverable button handler
+if (subAddDeliverableBtn) {
+  subAddDeliverableBtn.addEventListener('click', () => {
+    const title = prompt('Enter deliverable title:');
+    if (!title) return;
+    
+    const projectName = prompt('Enter project name:');
+    if (!projectName) return;
+    
+    const dueDate = prompt('Enter due date (YYYY-MM-DD):');
+    
+    const newId = 'deliv-' + Date.now();
+    const newDeliverable = {
+      id: newId,
+      subcontractorId: activeSubId,
+      projectId: projectName.toLowerCase().replace(/\s+/g, '-'),
+      projectName: projectName,
+      title: title,
+      requestedDate: new Date().toISOString().slice(0, 10),
+      dueDate: dueDate || new Date().toISOString().slice(0, 10),
+      status: 'not-started',
+      progressPercent: 0,
+      chats: []
+    };
+    
+    subcontractorDeliverables.push(newDeliverable);
+    renderSubDeliverables();
+    selectSubDeliverable(newId);
+  });
+}
+
 function initSubSelect() {
   if (currentUserRole === "subcontractor") {
-    // Only that subcontractor
+    // Automatically use the logged-in subcontractor's ID
     const subMeta = subcontractors[0];
     if (subMeta) {
       activeSubId = subMeta.id;
-      subSelectEl.innerHTML = `<option value="${subMeta.id}">${subMeta.name}</option>`;
-      subSelectEl.value = subMeta.id;
     }
   } else {
+    // For other roles (shouldn't happen, but fallback)
     activeSubId = subcontractors[0]?.id || null;
-    subSelectEl.innerHTML = subcontractors
-      .map((s) => `<option value="${s.id}">${s.name}</option>`)
-      .join("");
-    if (activeSubId) subSelectEl.value = activeSubId;
   }
-
-  subSelectEl.addEventListener("change", () => {
-    activeSubId = subSelectEl.value;
-    renderSubDeliverables();
-    resetSubDetail();
-  });
 }
 
 function renderSubDeliverables() {
@@ -2647,9 +2668,19 @@ function renderSubDeliverables() {
     const item = document.createElement("div");
     item.className = "project-item";
     item.dataset.deliverableId = d.id;
+    
+    const isComplete = d.status === "complete";
+    
     item.innerHTML = `
+      <input 
+        type="checkbox" 
+        class="deliverable-checkbox" 
+        data-deliverable-id="${d.id}"
+        ${isComplete ? 'checked' : ''}
+        style="margin-right:12px;width:18px;height:18px;cursor:pointer;flex-shrink:0;"
+      />
       <div class="project-main">
-        <div class="project-title">${d.title}</div>
+        <div class="project-title" style="${isComplete ? 'text-decoration:line-through;opacity:0.6;' : ''}">${d.title}</div>
         <div class="project-subtitle">
           Project: ${d.projectName} • Requested: ${d.requestedDate}
         </div>
@@ -2662,10 +2693,27 @@ function renderSubDeliverables() {
             ? "In Progress"
             : "Not Started"
         }</span>
-        <span class="label">${d.progressPercent}%</span>
       </div>
     `;
-    item.addEventListener("click", () => selectSubDeliverable(d.id));
+    
+    // Handle checkbox clicks
+    const checkbox = item.querySelector('.deliverable-checkbox');
+    checkbox.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const checked = checkbox.checked;
+      d.status = checked ? "complete" : "not-started";
+      d.progressPercent = checked ? 100 : 0;
+      renderSubDeliverables();
+      if (activeDeliverableId === d.id) {
+        selectSubDeliverable(d.id);
+      }
+    });
+    
+    item.addEventListener("click", (e) => {
+      // Don't navigate if clicking checkbox
+      if (e.target.closest('.deliverable-checkbox')) return;
+      selectSubDeliverable(d.id);
+    });
     subDeliverableListEl.appendChild(item);
   });
 }
@@ -2710,7 +2758,7 @@ function renderSubInfo(d) {
   subInfoGrid.innerHTML = `
     <div class="info-field">
       <label>Deliverable</label>
-      <span>${d.title}</span>
+      <input type="text" id="sub-deliv-title" value="${d.title}" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;" />
     </div>
     <div class="info-field">
       <label>Subcontractor</label>
@@ -2718,62 +2766,78 @@ function renderSubInfo(d) {
     </div>
     <div class="info-field">
       <label>Project</label>
-      <span>${project ? project.id + " – " + project.name : d.projectName}</span>
+      <input type="text" id="sub-deliv-project" value="${d.projectName}" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;" />
     </div>
     <div class="info-field">
       <label>Requested Date</label>
-      <span>${d.requestedDate}</span>
+      <input type="date" id="sub-deliv-requested" value="${d.requestedDate}" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;" />
     </div>
     <div class="info-field">
       <label>Due Date</label>
-      <span>${d.dueDate}</span>
+      <input type="date" id="sub-deliv-due" value="${d.dueDate}" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;" />
     </div>
     <div class="info-field">
       <label>Status</label>
       <span>${d.status}</span>
     </div>
+    <div style="margin-top:12px;">
+      <button id="sub-delete-deliv" style="padding:8px 16px;font-size:0.85rem;background:#d9534f;color:white;border:none;border-radius:4px;cursor:pointer;">Delete Deliverable</button>
+    </div>
   `;
+  
+  // Add change handlers for editable fields
+  document.getElementById('sub-deliv-title').addEventListener('change', (e) => {
+    d.title = e.target.value;
+    renderSubDeliverables();
+    subDetailTitle.textContent = d.title;
+  });
+  
+  document.getElementById('sub-deliv-project').addEventListener('change', (e) => {
+    d.projectName = e.target.value;
+    renderSubDeliverables();
+    subDetailSubtitle.textContent = `Project: ${d.projectName}`;
+  });
+  
+  document.getElementById('sub-deliv-requested').addEventListener('change', (e) => {
+    d.requestedDate = e.target.value;
+    renderSubDeliverables();
+    subDetailBadge.textContent = `Requested: ${d.requestedDate}`;
+  });
+  
+  document.getElementById('sub-deliv-due').addEventListener('change', (e) => {
+    d.dueDate = e.target.value;
+  });
+  
+  // Delete handler
+  document.getElementById('sub-delete-deliv').addEventListener('click', () => {
+    if (confirm('Are you sure you want to delete this deliverable?')) {
+      const index = subcontractorDeliverables.findIndex(deliv => deliv.id === d.id);
+      if (index > -1) {
+        subcontractorDeliverables.splice(index, 1);
+        renderSubDeliverables();
+        resetSubDetail();
+      }
+    }
+  });
 }
 
 function renderSubProgress(d) {
-  const cls = getPhasePercentClass(d.progressPercent / 100);
-  const fillWidth = Math.min(d.progressPercent, 100);
   subProgressWrapper.innerHTML = `
-    <div style="font-size:0.8rem;margin-bottom:4px;">Deliverable Progress</div>
-    <div class="progress-wrapper">
-      <div class="progress-bar">
-        <div class="progress-fill" style="width:${fillWidth}%;background:${
-    cls === "danger"
-      ? "var(--danger)"
-      : cls === "warn"
-      ? "var(--warn)"
-      : "var(--primary)"
-  }"></div>
-      </div>
-      <span style="font-size:0.78rem;margin-left:8px;">${d.progressPercent}%</span>
-    </div>
     <div style="margin-top:6px;">
-      <label style="font-size:0.75rem;color:var(--text-muted);margin-right:4px;">Update Status:</label>
-      <select id="sub-status-select" class="task-status" style="margin-right:4px;">
+      <label style="font-size:0.85rem;font-weight:500;margin-right:8px;">Update Status:</label>
+      <select id="sub-status-select" class="task-status" style="padding:6px 8px;font-size:0.85rem;">
         <option value="not-started">Not Started</option>
         <option value="in-progress">In Progress</option>
         <option value="complete">Complete</option>
       </select>
-      <input id="sub-progress-input" type="number" min="0" max="100" class="small-input" style="width:70px;" value="${d.progressPercent}" />
-      <span style="font-size:0.75rem;">%</span>
     </div>
   `;
   const statusSelect = document.getElementById("sub-status-select");
-  const progressInput = document.getElementById("sub-progress-input");
   statusSelect.value = d.status;
 
   statusSelect.addEventListener("change", () => {
     d.status = statusSelect.value;
-  });
-  progressInput.addEventListener("change", () => {
-    const val = Math.max(0, Math.min(100, Number(progressInput.value || 0)));
-    d.progressPercent = val;
-    renderSubProgress(d);
+    d.progressPercent = d.status === "complete" ? 100 : d.status === "in-progress" ? 50 : 0;
     renderSubDeliverables();
   });
 }

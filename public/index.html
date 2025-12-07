@@ -303,16 +303,14 @@
       <section id="subcontractor-view" class="view">
         <div class="view-title">Subcontractor Only – Deliverables & Communication</div>
 
-        <div style="margin-bottom:10px;font-size:0.8rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <span>Select Subcontractor:</span>
-          <select id="sub-select"></select>
-        </div>
-
         <div class="layout">
           <section class="project-list">
             <div class="project-list-header">
               <h2>Your Deliverables</h2>
-              <small id="sub-deliverable-count"></small>
+              <div style="display:flex;align-items:center;gap:12px;">
+                <button id="sub-add-deliverable-btn" style="padding:6px 12px;font-size:0.85rem;">+ New Deliverable</button>
+                <small id="sub-deliverable-count"></small>
+              </div>
             </div>
             <div class="project-items" id="sub-deliverable-list"></div>
           </section>

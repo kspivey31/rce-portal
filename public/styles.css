@@ -198,7 +198,7 @@ main {
 }
 
 .project-item {
-  border-radius: 999px;
+  border-radius: 6px;
   padding: 8px 12px;
   display: flex;
   align-items: center;
