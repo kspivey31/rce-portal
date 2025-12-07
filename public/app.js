@@ -280,9 +280,11 @@ btnSubcontractor.addEventListener("click", () => {
   showView("subcontractor");
 });
 
-empProjectStatusFilter.addEventListener("change", () => {
-  renderEmployeeProjects();
-});
+if (empProjectStatusFilter) {
+  empProjectStatusFilter.addEventListener("change", () => {
+    renderEmployeeProjects();
+  });
+}
 
 function applyRoleVisibility() {
   const role = currentUserRole;
@@ -356,8 +358,8 @@ let projectDocuments = {}; // Track documents per project: { projectId: { sectio
 function renderEmployeeProjects() {
   empProjectListEl.innerHTML = "";
   
-  // Get filter value
-  const statusFilter = empProjectStatusFilter.value;
+  // Get filter value (safely handle null element)
+  const statusFilter = empProjectStatusFilter ? empProjectStatusFilter.value : "";
   
   // Filter projects based on status
   const filteredProjects = statusFilter 
