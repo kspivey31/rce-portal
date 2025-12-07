@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>RCE OneStopShop Portal</title>
+  <title>RCE OpsGrid</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -91,28 +91,56 @@
 
   <!-- MAIN PORTAL -->
   <div class="app-shell" id="portal-shell" style="display:none;">
-    <header>
+    <!-- Header -->
+    <header class="portal-header">
       <div class="app-title">
-        <h1>RCE OneStopShop Portal</h1>
+        <h1>RCE OpsGrid</h1>
         <span id="portal-subtitle">
-          Internal Project Management • Client View • Subcontractor View
+          Employee Workbench – Internal View
         </span>
       </div>
-      <div class="role-selector">
-        <div id="logged-in-as" style="font-size:0.78rem;color:var(--text-muted);text-align:right;">
-          <!-- filled by JS -->
-        </div>
-        <div class="role-buttons">
-          <button id="btn-employee">Employee View</button>
-          <button id="btn-dashboard">My Dashboard</button>
-          <button class="secondary" id="btn-client">Client View</button>
-          <button class="secondary" id="btn-subcontractor">Subcontractor View</button>
-          <button class="secondary" id="btn-logout">Log out</button>
-        </div>
+      <div id="logged-in-as" style="font-size:0.78rem;color:var(--text-muted);">
+        <!-- filled by JS -->
       </div>
     </header>
 
-    <main>
+    <!-- Horizontal Navigation Bar -->
+    <nav class="horizontal-nav">
+      <div class="nav-items">
+        <button class="nav-item" id="btn-proposals">
+          <span class="nav-icon">📄</span>
+          <span>Proposals</span>
+        </button>
+        <button class="nav-item" id="btn-employee">
+          <span class="nav-icon">📋</span>
+          <span>Projects</span>
+        </button>
+        <button class="nav-item" id="btn-team-tasks">
+          <span class="nav-icon">👥</span>
+          <span>Team Tasks</span>
+        </button>
+        <button class="nav-item" id="btn-dashboard">
+          <span class="nav-icon">✓</span>
+          <span>My Tasks</span>
+        </button>
+        <button class="nav-item secondary" id="btn-client">
+          <span class="nav-icon">👤</span>
+          <span>Client View</span>
+        </button>
+        <button class="nav-item secondary" id="btn-subcontractor">
+          <span class="nav-icon">🔧</span>
+          <span>Subcontractor View</span>
+        </button>
+      </div>
+      <button class="nav-item logout" id="btn-logout">
+        <span class="nav-icon">🚪</span>
+        <span>Log out</span>
+      </button>
+    </nav>
+
+    <!-- Main Content Area -->
+    <div class="main-content">
+      <main>
       <!-- MY DASHBOARD VIEW (Employee only) -->
       <section id="dashboard-view" class="view">
         <div class="view-title">My Dashboard – Your Assigned Tasks</div>
@@ -126,14 +154,47 @@
         </div>
       </section>
 
+      <!-- PROPOSALS VIEW -->
+      <section id="proposals-view" class="view">
+        <div class="view-title">Proposals – Your Team's Proposals</div>
+        <section class="project-list">
+          <div class="project-list-header">
+            <h2>Your Team's Proposals</h2>
+            <div style="display:flex;align-items:center;gap:12px;">
+              <input type="text" id="proposals-search" placeholder="Search proposals..." style="padding:6px 12px;font-size:0.85rem;border:1px solid #ccc;border-radius:4px;width:200px;" />
+              <button id="proposals-add-btn" style="padding:6px 12px;font-size:0.85rem;">+ New Proposal</button>
+              <select id="proposals-status-filter" style="padding:6px 8px;font-size:0.85rem;">
+                <option value="">All Statuses</option>
+                <option value="draft">Draft</option>
+                <option value="submitted">Submitted</option>
+                <option value="won">Won</option>
+                <option value="lost">Lost</option>
+              </select>
+              <small id="proposals-count"></small>
+            </div>
+          </div>
+          <div class="project-items" id="proposals-list"></div>
+        </section>
+      </section>
+
+      <!-- TEAM TASKS VIEW -->
+      <section id="team-tasks-view" class="view">
+        <div class="view-title">Team Tasks – All Team Members' Tasks</div>
+        <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;">
+          View and manage tasks assigned to all team members across all projects.
+        </div>
+        <div class="kanban-board" id="team-tasks-kanban-board"></div>
+      </section>
+
       <!-- EMPLOYEE VIEW -->
       <section id="employee-view" class="view">
-        <div class="view-title">Employee Only – Internal Project Status & Billing</div>
+        <div class="view-title">Projects – Internal Project Status & Billing</div>
         <div class="layout">
           <section class="project-list">
+            <h2 style="margin-bottom:12px;">Your Team's Projects</h2>
             <div class="project-list-header">
-              <h2>Your Team's Active Projects</h2>
               <div style="display:flex;align-items:center;gap:12px;">
+                <input type="text" id="emp-project-search" placeholder="Search projects..." style="padding:6px 12px;font-size:0.85rem;border:1px solid #ccc;border-radius:4px;width:200px;" />
                 <select id="emp-project-status-filter" style="padding:6px 8px;font-size:0.85rem;">
                   <option value="">All Statuses</option>
                   <option value="active">Active</option>
@@ -157,8 +218,8 @@
 
             <div class="tabs">
               <div class="tab active" data-emp-tab="info">Project Info</div>
-              <div class="tab" data-emp-tab="documents">Documents</div>
               <div class="tab" data-emp-tab="billing">Billing</div>
+              <div class="tab" data-emp-tab="documents">Documents</div>
               <div class="tab" data-emp-tab="tasks">Phase Tasks</div>
               <div class="tab" data-emp-tab="tracker">Phase Tracker</div>
               <div class="tab" data-emp-tab="subcomms">Subcontractor Comms</div>
@@ -199,6 +260,7 @@
       Drag cards between phases. Status and comments are stored locally in this demo.
     </div>
     <div class="kanban-board" id="emp-tasks-board"></div>
+    <div id="emp-tasks-controls" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;"></div>
   </div>
 </div>
 
@@ -220,6 +282,7 @@
               <div class="chat-input-row">
                 <input id="emp-sub-input" type="text" class="small-input" placeholder="Type a note to subcontractor…" />
                 <button id="emp-sub-send" style="font-size:0.75rem;">Send</button>
+                <button id="emp-sub-simulate" style="font-size:0.75rem;margin-left:8px;background:#666;">Simulate Message</button>
               </div>
             </div>
 
@@ -228,6 +291,7 @@
               <div class="chat-input-row">
                 <input id="emp-client-input" type="text" class="small-input" placeholder="Type a note to client…" />
                 <button id="emp-client-send" style="font-size:0.75rem;">Send</button>
+                <button id="emp-client-simulate" style="font-size:0.75rem;margin-left:8px;background:#666;">Simulate Message</button>
               </div>
             </div>
           </section>
@@ -237,11 +301,6 @@
       <!-- CLIENT VIEW -->
       <section id="client-view" class="view">
         <div class="view-title">Client Only – Project Billing & Progress</div>
-
-        <div style="margin-bottom:10px;font-size:0.8rem;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <span>Select Client:</span>
-          <select id="client-select"></select>
-        </div>
 
         <div class="layout">
           <section class="project-list">
@@ -283,8 +342,9 @@
             <div class="tab-panel" id="client-panel-progress">
               <div class="kpi-row" id="client-progress-kpis"></div>
               <div class="phase-bubbles" id="client-phase-bubbles"></div>
-              <div style="font-size:0.78rem;margin-top:8px;">
-                Erosion monitoring reports and other recurring reports can be listed here for download.
+              <div style="margin-top:16px;">
+                <button id="client-upload-erosion-btn" style="padding:8px 12px;font-size:0.85rem;margin-bottom:8px;">📄 Upload Erosion Monitoring Report</button>
+                <div id="client-erosion-reports-list"></div>
               </div>
             </div>
 
@@ -367,6 +427,59 @@
     <div id="task-modal-comments" class="task-modal-comments"></div>
   </div>
 </div>
+
+<!-- Task Edit Modal -->
+<div id="task-edit-modal" class="modal hidden">
+  <div class="modal-backdrop"></div>
+  <div class="modal-dialog">
+    <h3>Edit Task</h3>
+    <label>Title:</label>
+    <input type="text" id="task-edit-title" style="width:100%;padding:8px;margin-bottom:12px;" />
+    
+    <label>Phase:</label>
+    <input type="text" id="task-edit-phase" style="width:100%;padding:8px;margin-bottom:12px;" />
+    
+    <label>Due Date:</label>
+    <input type="text" id="task-edit-due" style="width:100%;padding:8px;margin-bottom:12px;" placeholder="e.g., Jan 15" />
+    
+    <label>Assignee:</label>
+    <select id="task-edit-assignee" style="width:100%;padding:8px;margin-bottom:12px;"></select>
+    
+    <label>Status:</label>
+    <select id="task-edit-status" style="width:100%;padding:8px;margin-bottom:12px;">
+      <option value="not-started">Not Yet Started</option>
+      <option value="started">Started</option>
+      <option value="complete">Complete</option>
+    </select>
+    
+    <div style="text-align:right;margin-top:16px;">
+      <button id="task-edit-cancel" style="padding:8px 16px;margin-right:8px;">Cancel</button>
+      <button id="task-edit-save" style="padding:8px 16px;">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Proposal Documents Modal -->
+<div id="proposal-docs-modal" class="modal hidden">
+  <div class="modal-content" style="max-width:600px;">
+    <h2 id="proposal-docs-modal-title">Proposal Documents</h2>
+    <p id="proposal-docs-modal-subtitle" style="font-size:0.9rem;color:var(--text-muted);margin-bottom:16px;"></p>
+    
+    <div style="margin-bottom:16px;">
+      <input type="file" id="proposal-doc-upload" multiple style="display:none;">
+      <button id="proposal-doc-upload-btn" style="padding:8px 12px;font-size:0.85rem;">📎 Upload Document</button>
+    </div>
+    
+    <div id="proposal-docs-list" style="display:flex;flex-direction:column;gap:8px;max-height:300px;overflow-y:auto;">
+      <!-- Documents will be listed here -->
+    </div>
+    
+    <div style="text-align:right;margin-top:16px;">
+      <button id="proposal-docs-close" style="padding:8px 16px;">Close</button>
+    </div>
+  </div>
+</div>
+
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,8 +1,33 @@
 const express = require("express");
 const session = require("express-session");
 const path = require("path");
+const { Pool } = require("pg");
+require("dotenv").config();
 
 const app = express();
+
+// --- Database Connection ---
+const pool = new Pool({
+  host: process.env.DB_HOST,
+  port: process.env.DB_PORT,
+  database: process.env.DB_NAME,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: false } : false,
+});
+
+pool.on("error", (err) => {
+  console.error("Unexpected error on idle client", err);
+});
+
+// Test database connection
+pool.query("SELECT NOW()", (err, res) => {
+  if (err) {
+    console.error("Database connection failed:", err);
+  } else {
+    console.log("✓ Connected to PostgreSQL:", res.rows[0]);
+  }
+});
 
 // --- Middleware ---
 app.use(express.json());
@@ -263,6 +288,64 @@ const subcontractorDeliverables = [
   },
 ];
 
+const proposals = [
+  {
+    id: "PROP-2025-001",
+    name: "Downtown Mixed-Use Development",
+    clientName: "Oakridge Development, LLC",
+    pm: "Brian Hunt",
+    status: "submitted",
+    proposedValue: 125000,
+    createdDate: "2025-11-10",
+    submittedDate: "2025-11-15",
+    description: "Full civil engineering for 5-acre mixed-use site"
+  },
+  {
+    id: "PROP-2025-002",
+    name: "Industrial Park Phase 2",
+    clientName: "Metro Industrial Partners",
+    pm: "Kelsey Spivey",
+    status: "draft",
+    proposedValue: 85000,
+    createdDate: "2025-12-01",
+    submittedDate: null,
+    description: "Site grading and stormwater management"
+  },
+  {
+    id: "PROP-2025-003",
+    name: "Residential Subdivision - Spring Valley",
+    clientName: "Oakridge Development, LLC",
+    pm: "JV",
+    status: "won",
+    proposedValue: 210000,
+    createdDate: "2025-09-28",
+    submittedDate: "2025-10-05",
+    description: "Complete civil design for 75-lot subdivision"
+  },
+  {
+    id: "PROP-2025-004",
+    name: "Retail Center Expansion",
+    clientName: "Survco, Inc.",
+    pm: "Brian Hunt",
+    status: "lost",
+    proposedValue: 45000,
+    createdDate: "2025-09-15",
+    submittedDate: "2025-09-20",
+    description: "Parking lot expansion and drainage improvements"
+  },
+  {
+    id: "PROP-2025-005",
+    name: "Spivey Residence",
+    clientName: "Spivey Test",
+    pm: "",
+    status: "draft",
+    proposedValue: 25000,
+    createdDate: "2025-12-07",
+    submittedDate: null,
+    description: ""
+  }
+];
+
 // DEMO USERS (email/password/role)
 // In production: store in DB + hash passwords
 const users = [
@@ -346,6 +429,7 @@ app.get("/api/bootstrap", requireLogin, (req, res) => {
       clients,
       subcontractors,
       projects,
+      proposals,
       subcontractorDeliverables,
     });
   }

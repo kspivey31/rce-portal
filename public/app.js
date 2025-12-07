@@ -5,6 +5,7 @@ let employees = [];
 let clients = [];
 let subcontractors = [];
 let projects = [];
+let proposals = [];
 let subcontractorDeliverables = [];
 
 const localChats = {
@@ -16,8 +17,114 @@ const localChats = {
   subcontractor: {},
 };
 
+// Track unread messages
+const unreadMessages = {
+  subcontractor: {},
+  client: {}
+};
+
 let currentUserRole = null;
 let currentUser = null;
+
+// ===========================
+// Notification Helpers
+// ===========================
+function requestNotificationPermission() {
+  if ("Notification" in window && Notification.permission === "default") {
+    Notification.requestPermission();
+  }
+}
+
+function showNotification(title, body, icon = null) {
+  if ("Notification" in window && Notification.permission === "granted") {
+    new Notification(title, {
+      body: body,
+      icon: icon,
+      badge: icon
+    });
+  }
+}
+
+function playNotificationSound() {
+  // Simple beep sound using Web Audio API
+  const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  const oscillator = audioContext.createOscillator();
+  const gainNode = audioContext.createGain();
+  
+  oscillator.connect(gainNode);
+  gainNode.connect(audioContext.destination);
+  
+  oscillator.frequency.value = 800;
+  oscillator.type = 'sine';
+  
+  gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+  gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
+  
+  oscillator.start(audioContext.currentTime);
+  oscillator.stop(audioContext.currentTime + 0.3);
+}
+
+function updateUnreadBadges() {
+  // Update subcontractor comms tab badge
+  const subTab = document.querySelector('[data-emp-tab="subcomms"]');
+  const clientTab = document.querySelector('[data-emp-tab="clientcomms"]');
+  
+  if (subTab) {
+    const totalUnread = Object.values(unreadMessages.subcontractor).reduce((sum, count) => sum + count, 0);
+    if (totalUnread > 0) {
+      subTab.innerHTML = `Subcontractor Comms <span style="background:#f44336;color:white;border-radius:10px;padding:2px 6px;font-size:0.7rem;margin-left:4px;">${totalUnread}</span>`;
+    } else {
+      subTab.textContent = 'Subcontractor Comms';
+    }
+  }
+  
+  if (clientTab) {
+    const totalUnread = Object.values(unreadMessages.client).reduce((sum, count) => sum + count, 0);
+    if (totalUnread > 0) {
+      clientTab.innerHTML = `Client Comms <span style="background:#f44336;color:white;border-radius:10px;padding:2px 6px;font-size:0.7rem;margin-left:4px;">${totalUnread}</span>`;
+    } else {
+      clientTab.textContent = 'Client Comms';
+    }
+  }
+  
+  // Update red indicators on project list items
+  if (currentUserRole === 'employee' && empProjectListEl) {
+    const projectItems = empProjectListEl.querySelectorAll('.project-item');
+    projectItems.forEach(item => {
+      const projectId = item.dataset.projectId;
+      const hasUnreadSub = unreadMessages.subcontractor[projectId] > 0;
+      const hasUnreadClient = unreadMessages.client[projectId] > 0;
+      const hasUnread = hasUnreadSub || hasUnreadClient;
+      
+      // Update border and background
+      if (hasUnread) {
+        item.style.borderLeft = "4px solid #f44336";
+        item.style.background = "rgba(244, 67, 54, 0.05)";
+      } else {
+        item.style.borderLeft = "";
+        item.style.background = "";
+      }
+      
+      // Update red dot indicator in title
+      const titleEl = item.querySelector('.project-title');
+      if (titleEl) {
+        const titleText = titleEl.textContent.trim();
+        // Remove existing dot if present
+        const baseTitle = titleText.replace(/\s*$/, '').split('\n')[0];
+        
+        if (hasUnread && !titleEl.querySelector('.unread-dot')) {
+          const dot = document.createElement('span');
+          dot.className = 'unread-dot';
+          dot.style.cssText = 'display:inline-block;width:8px;height:8px;background:#f44336;border-radius:50%;margin-left:6px;';
+          titleEl.appendChild(dot);
+        } else if (!hasUnread) {
+          const existingDot = titleEl.querySelector('.unread-dot');
+          if (existingDot) existingDot.remove();
+        }
+      }
+    });
+  }
+}
 
 // ===========================
 // Utility helpers
@@ -66,6 +173,9 @@ async function checkAuthAndInit() {
     }
     currentUser = data.user;
     await loadBootstrap();
+    
+    // Request notification permission
+    requestNotificationPermission();
   } catch (err) {
     console.error("Error checking auth", err);
     loginScreen.style.display = "block";
@@ -88,6 +198,7 @@ async function loadBootstrap() {
   clients = data.clients || [];
   subcontractors = data.subcontractors || [];
   projects = data.projects || [];
+  proposals = data.proposals || [];
   subcontractorDeliverables = data.subcontractorDeliverables || [];
   // Show main portal, hide login
   loginScreen.style.display = "none";
@@ -97,13 +208,14 @@ async function loadBootstrap() {
 
   if (currentUserRole === "employee") {
     renderEmployeeProjects();
+    renderEmployeeProposals();
     if (projects.length > 0) {
       selectEmpProject(projects[0].id);
     }
     showView("employee");
     // Show welcome page on login, user can click to navigate
   } else if (currentUserRole === "client") {
-    initClientSelect();
+    initClientView();
     renderClientProjectList();
     showView("client");
     // Show welcome page on login, user can click to navigate
@@ -217,62 +329,125 @@ document.addEventListener("keydown", (e) => {
 // VIEW SWITCHING
 // ===========================
 const dashboardViewEl = document.getElementById("dashboard-view");
+const proposalsViewEl = document.getElementById("proposals-view");
 const employeeViewEl = document.getElementById("employee-view");
 const clientViewEl = document.getElementById("client-view");
 const subcontractorViewEl = document.getElementById("subcontractor-view");
+const teamTasksViewEl = document.getElementById("team-tasks-view");
 
 const btnDashboard = document.getElementById("btn-dashboard");
+const btnProposals = document.getElementById("btn-proposals");
 const btnEmployee = document.getElementById("btn-employee");
+const btnTeamTasks = document.getElementById("btn-team-tasks");
 const btnClient = document.getElementById("btn-client");
 const btnSubcontractor = document.getElementById("btn-subcontractor");
 
 // Make sure only ONE header button is highlighted at a time
 function setActiveViewButton(view) {
   // Remove highlight from ALL buttons first
-  [btnDashboard, btnEmployee, btnClient, btnSubcontractor].forEach((btn) => {
-    if (btn) btn.classList.remove("view-active");
+  [btnDashboard, btnProposals, btnEmployee, btnTeamTasks, btnClient, btnSubcontractor].forEach((btn) => {
+    if (btn) btn.classList.remove("view-active", "active");
   });
 
   // Then add it only to the one we care about
   if (view === "dashboard" && btnDashboard) {
-    btnDashboard.classList.add("view-active");
+    btnDashboard.classList.add("view-active", "active");
+  } else if (view === "proposals" && btnProposals) {
+    btnProposals.classList.add("view-active", "active");
   } else if (view === "employee" && btnEmployee) {
-    btnEmployee.classList.add("view-active");
+    btnEmployee.classList.add("view-active", "active");
+  } else if (view === "team-tasks" && btnTeamTasks) {
+    btnTeamTasks.classList.add("view-active", "active");
   } else if (view === "client" && btnClient) {
-    btnClient.classList.add("view-active");
+    btnClient.classList.add("view-active", "active");
   } else if (view === "subcontractor" && btnSubcontractor) {
-    btnSubcontractor.classList.add("view-active");
+    btnSubcontractor.classList.add("view-active", "active");
   }
 }
 
 function showView(view) {
   // Switch which big panel is visible
-  [dashboardViewEl, employeeViewEl, clientViewEl, subcontractorViewEl].forEach((v) => {
+  [dashboardViewEl, proposalsViewEl, employeeViewEl, teamTasksViewEl, clientViewEl, subcontractorViewEl].forEach((v) => {
     if (v) v.classList.remove("active");
   });
 
   if (view === "dashboard" && dashboardViewEl) {
     dashboardViewEl.classList.add("active");
     renderDashboard();
+  } else if (view === "proposals" && proposalsViewEl) {
+    proposalsViewEl.classList.add("active");
+    renderProposals();
   } else if (view === "employee" && employeeViewEl) {
     employeeViewEl.classList.add("active");
+  } else if (view === "team-tasks" && teamTasksViewEl) {
+    teamTasksViewEl.classList.add("active");
+    renderTeamTasks();
   } else if (view === "client" && clientViewEl) {
     clientViewEl.classList.add("active");
+    // If viewing as employee, auto-select first client's projects
+    if (currentUserRole === "employee" && !activeClientId && projects.length > 0) {
+      activeClientId = projects[0].clientId;
+    }
+    renderClientProjectList();
   } else if (view === "subcontractor" && subcontractorViewEl) {
     subcontractorViewEl.classList.add("active");
+    // If viewing as employee, auto-select first subcontractor
+    if (currentUserRole === "employee" && !activeSubId && subcontractors.length > 0) {
+      activeSubId = subcontractors[0].id;
+    }
+    renderSubDeliverables();
   }
 
   // Keep header buttons in sync
   setActiveViewButton(view);
 }
 
+// Refresh all views when task data changes
+function refreshAllViews() {
+  // Refresh dashboard if it's currently active
+  if (dashboardViewEl && dashboardViewEl.classList.contains('active')) {
+    renderDashboard();
+  }
+  
+  // Refresh team tasks if it's currently active
+  if (teamTasksViewEl && teamTasksViewEl.classList.contains('active')) {
+    renderTeamTasks();
+  }
+  
+  // Refresh employee project detail if a project is selected
+  if (employeeViewEl && employeeViewEl.classList.contains('active') && activeEmpProjectId) {
+    const project = projects.find(p => p.id === activeEmpProjectId);
+    if (project) {
+      renderEmpTasks(project);
+      renderEmpPhaseTracker(project);
+    }
+  }
+}
+
 btnDashboard.addEventListener("click", () => {
   if (currentUserRole !== "employee") return;
   showView("dashboard");
 });
+btnProposals.addEventListener("click", () => {
+  if (currentUserRole !== "employee") return;
+  showView("proposals");
+});
+
+// Add search input listener for proposals
+const proposalsSearchInput = document.getElementById('proposals-search');
+if (proposalsSearchInput) {
+  proposalsSearchInput.addEventListener('input', () => {
+    renderProposals();
+  });
+}
+
 btnEmployee.addEventListener("click", () => {
   if (currentUserRole !== "employee") return;
   showView("employee");
+});
+btnTeamTasks.addEventListener("click", () => {
+  if (currentUserRole !== "employee") return;
+  showView("team-tasks");
 });
 btnClient.addEventListener("click", () => {
   if (currentUserRole !== "client") return;
@@ -299,6 +474,15 @@ function ensureEmpProjectDomRefs() {
       empProjectStatusFilter.dataset.bound = "true";
     }
   }
+  if (!empProjectSearchInput) {
+    empProjectSearchInput = document.getElementById("emp-project-search");
+    if (empProjectSearchInput && !empProjectSearchInput.dataset.bound) {
+      empProjectSearchInput.addEventListener("input", () => {
+        renderEmployeeProjects();
+      });
+      empProjectSearchInput.dataset.bound = "true";
+    }
+  }
 }
 
 function applyRoleVisibility() {
@@ -316,20 +500,26 @@ function applyRoleVisibility() {
 
   if (role === "employee") {
     btnDashboard.style.display = "inline-flex";
+    btnProposals.style.display = "inline-flex";
     btnEmployee.style.display = "inline-flex";
+    btnTeamTasks.style.display = "inline-flex";
     btnClient.style.display = "none";
     btnSubcontractor.style.display = "none";
     portalSubtitle.textContent = "Employee Workbench – Internal View";
   } else if (role === "client") {
     btnDashboard.style.display = "none";
+    btnProposals.style.display = "none";
     btnEmployee.style.display = "none";
+    btnTeamTasks.style.display = "none";
     btnClient.style.display = "inline-flex";
     btnSubcontractor.style.display = "none";
     portalSubtitle.textContent =
       "Client Portal – View your projects, retainers, and progress.";
   } else if (role === "subcontractor") {
     btnDashboard.style.display = "none";
+    btnProposals.style.display = "none";
     btnEmployee.style.display = "none";
+    btnTeamTasks.style.display = "none";
     btnClient.style.display = "none";
     btnSubcontractor.style.display = "inline-flex";
     portalSubtitle.textContent =
@@ -343,6 +533,7 @@ function applyRoleVisibility() {
 let empProjectListEl;
 let empProjectCountEl;
 let empProjectStatusFilter;
+let empProjectSearchInput;
 const empDetailTitle = document.getElementById("emp-detail-title");
 const empDetailSubtitle = document.getElementById("emp-detail-subtitle");
 const empDetailBadge = document.getElementById("emp-detail-badge");
@@ -375,13 +566,24 @@ function renderEmployeeProjects() {
 
   empProjectListEl.innerHTML = "";
   
-  // Get filter value (safely handle null element)
+  // Get filter values
   const statusFilter = empProjectStatusFilter ? empProjectStatusFilter.value : "";
+  const searchQuery = empProjectSearchInput ? empProjectSearchInput.value.toLowerCase() : "";
   
   // Filter projects based on status
-  const filteredProjects = statusFilter 
+  let filteredProjects = statusFilter 
     ? projects.filter(p => p.status === statusFilter)
     : projects;
+  
+  // Apply search filter
+  if (searchQuery) {
+    filteredProjects = filteredProjects.filter(p => 
+      (p.name && p.name.toLowerCase().includes(searchQuery)) ||
+      (p.id && p.id.toLowerCase().includes(searchQuery)) ||
+      (p.clientName && p.clientName.toLowerCase().includes(searchQuery)) ||
+      (p.pmName && p.pmName.toLowerCase().includes(searchQuery))
+    );
+  }
   
   empProjectCountEl.textContent = `${filteredProjects.length} project(s)`;
   
@@ -395,13 +597,29 @@ function renderEmployeeProjects() {
       0
     );
     const percentUsed = totalBudget ? (totalUsed / totalBudget) * 100 : 0;
+    
+    // Check for unread messages
+    const hasUnreadSub = unreadMessages.subcontractor[project.id] > 0;
+    const hasUnreadClient = unreadMessages.client[project.id] > 0;
+    const hasUnread = hasUnreadSub || hasUnreadClient;
+    
     const item = document.createElement("div");
     item.className = "project-item";
     item.dataset.projectId = project.id;
     item.dataset.projectStatus = project.status || "active";
+    
+    // Add red notification indicator styling if there are unread messages
+    if (hasUnread) {
+      item.style.borderLeft = "4px solid #f44336";
+      item.style.background = "rgba(244, 67, 54, 0.05)";
+    }
+    
     item.innerHTML = `
       <div class="project-main">
-        <div class="project-title">${project.id} – ${project.name}</div>
+        <div class="project-title">
+          ${project.id} – ${project.name}
+          ${hasUnread ? '<span style="display:inline-block;width:8px;height:8px;background:#f44336;border-radius:50%;margin-left:6px;"></span>' : ''}
+        </div>
         <div class="project-subtitle">
           PM: ${project.pmName || ""} ${
       project.clientName ? "• Client: " + project.clientName : ""
@@ -417,7 +635,7 @@ function renderEmployeeProjects() {
         </div>
       </div>
       <div class="project-metric">
-        <span>${percentUsed.toFixed(0)}% used</span>
+        <span>${percentUsed.toFixed(0)}% Budget Used</span>
         <span class="label">${formatCurrency(totalUsed)} / ${formatCurrency(
       totalBudget
     )}</span>
@@ -442,6 +660,588 @@ function renderEmployeeProjects() {
       }
     });
   });
+}
+
+function renderProposals() {
+  const proposalsListEl = document.getElementById('proposals-list');
+  const proposalsCountEl = document.getElementById('proposals-count');
+  const proposalsStatusFilter = document.getElementById('proposals-status-filter');
+  const proposalsSearchInput = document.getElementById('proposals-search');
+  const proposalsAddBtn = document.getElementById('proposals-add-btn');
+  
+  if (!proposalsListEl) return;
+  
+  proposalsListEl.innerHTML = "";
+  
+  // Get filter values
+  const statusFilter = proposalsStatusFilter ? proposalsStatusFilter.value : "";
+  const searchQuery = proposalsSearchInput ? proposalsSearchInput.value.toLowerCase() : "";
+  
+  // Filter proposals based on status and search
+  let filteredProposals = statusFilter 
+    ? proposals.filter(p => p.status === statusFilter)
+    : proposals;
+  
+  // Apply search filter
+  if (searchQuery) {
+    filteredProposals = filteredProposals.filter(p => 
+      (p.name && p.name.toLowerCase().includes(searchQuery)) ||
+      (p.id && p.id.toLowerCase().includes(searchQuery)) ||
+      (p.clientName && p.clientName.toLowerCase().includes(searchQuery)) ||
+      (p.pm && p.pm.toLowerCase().includes(searchQuery))
+    );
+  }
+  
+  if (proposalsCountEl) {
+    proposalsCountEl.textContent = `${filteredProposals.length} proposal(s)`;
+  }
+  
+  filteredProposals.forEach((proposal) => {
+    const item = document.createElement("div");
+    item.className = "project-item";
+    item.dataset.proposalId = proposal.id;
+    item.dataset.proposalStatus = proposal.status || "draft";
+    
+    // Determine status badge color
+    let statusClass = "";
+    if (proposal.status === "won") statusClass = "ok";
+    else if (proposal.status === "submitted") statusClass = "warn";
+    else if (proposal.status === "lost") statusClass = "danger";
+    else if (proposal.status === "draft") statusClass = "draft";
+    
+    item.innerHTML = `
+      <div class="project-main">
+        <div class="project-title">${proposal.id} – ${proposal.name}</div>
+        <div class="project-subtitle">
+          Client: ${proposal.clientName || ""} • PM: ${proposal.pm || "Unassigned"}
+        </div>
+        <div style="margin-top:8px;">
+          <label style="font-size:0.8rem;">Status:</label>
+          <select class="proposal-status-select" data-proposal-id="${proposal.id}" style="padding:4px 6px;font-size:0.8rem;">
+            <option value="draft" ${proposal.status === 'draft' ? 'selected' : ''}>Draft</option>
+            <option value="submitted" ${proposal.status === 'submitted' ? 'selected' : ''}>Submitted</option>
+            <option value="won" ${proposal.status === 'won' ? 'selected' : ''}>Won</option>
+            <option value="lost" ${proposal.status === 'lost' ? 'selected' : ''}>Lost</option>
+          </select>
+        </div>
+      </div>
+      <div class="project-metric">
+        <span style="font-size:0.8rem;">Value: ${formatCurrency(proposal.proposedValue || 0)}</span>
+        <span style="font-size:0.8rem;">Created On: ${proposal.createdDate || 'No date'}</span>
+        ${statusClass ? `<span class="status-pill ${statusClass}">${proposal.status.charAt(0).toUpperCase() + proposal.status.slice(1)}</span>` : ''}
+      </div>
+    `;
+    
+    // Click to edit
+    item.addEventListener('click', (e) => {
+      if (!e.target.closest('.proposal-status-select') && !e.target.closest('.proposal-title-input')) {
+        showEditProposalModal(proposal);
+      }
+    });
+    
+    proposalsListEl.appendChild(item);
+    
+    // Add event listener for title input
+    const titleInput = item.querySelector('.proposal-title-input');
+    if (titleInput) {
+      titleInput.addEventListener('blur', (e) => {
+        const newName = e.target.value.trim();
+        if (newName && newName !== proposal.name) {
+          proposal.name = newName;
+          // Could add fetch here to save to backend
+        }
+      });
+      titleInput.addEventListener('click', (e) => e.stopPropagation());
+    }
+  });
+  
+  // Hook up status change handlers
+  proposalsListEl.querySelectorAll(".proposal-status-select").forEach((select) => {
+    select.addEventListener("change", (e) => {
+      const proposalId = select.dataset.proposalId;
+      const proposal = proposals.find(p => p.id === proposalId);
+      if (proposal) {
+        proposal.status = e.target.value;
+        renderProposals();
+      }
+    });
+  });
+  
+  // Setup filter handler
+  if (proposalsStatusFilter) {
+    proposalsStatusFilter.removeEventListener('change', renderProposals);
+    proposalsStatusFilter.addEventListener('change', renderProposals);
+  }
+  
+  // Setup add proposal button
+  if (proposalsAddBtn) {
+    proposalsAddBtn.onclick = () => showCreateProposalModal();
+  }
+}
+
+function renderEmployeeProposals() {
+  const empProposalListEl = document.getElementById('emp-proposal-list');
+  const empProposalCountEl = document.getElementById('emp-proposal-count');
+  const empProposalStatusFilter = document.getElementById('emp-proposal-status-filter');
+  const empAddProposalBtn = document.getElementById('emp-add-proposal-btn');
+  
+  if (!empProposalListEl) return;
+  
+  empProposalListEl.innerHTML = "";
+  
+  // Get filter value
+  const statusFilter = empProposalStatusFilter ? empProposalStatusFilter.value : "";
+  
+  // Filter proposals based on status
+  const filteredProposals = statusFilter 
+    ? proposals.filter(p => p.status === statusFilter)
+    : proposals;
+  
+  if (empProposalCountEl) {
+    empProposalCountEl.textContent = `${filteredProposals.length} proposal(s)`;
+  }
+  
+  filteredProposals.forEach((proposal) => {
+    const item = document.createElement("div");
+    item.className = "project-item";
+    item.dataset.proposalId = proposal.id;
+    item.dataset.proposalStatus = proposal.status || "draft";
+    
+    // Determine status badge color
+    let statusClass = "";
+    if (proposal.status === "won") statusClass = "ok";
+    else if (proposal.status === "submitted") statusClass = "warn";
+    else if (proposal.status === "lost") statusClass = "danger";
+    else if (proposal.status === "draft") statusClass = "draft";
+    
+    item.innerHTML = `
+      <div class="project-main">
+        <div class="project-title">${proposal.id} – ${proposal.name}</div>
+        <div class="project-subtitle">
+          Client: ${proposal.clientName || ""} • PM: ${proposal.pm || "Unassigned"}
+        </div>
+        <div style="margin-top:8px;display:flex;gap:8px;align-items:center;">
+          <label style="font-size:0.8rem;">Status:</label>
+          <select class="proposal-status-select" data-proposal-id="${proposal.id}" style="padding:4px 6px;font-size:0.8rem;">
+            <option value="draft" ${proposal.status === 'draft' ? 'selected' : ''}>Draft</option>
+            <option value="submitted" ${proposal.status === 'submitted' ? 'selected' : ''}>Submitted</option>
+            <option value="won" ${proposal.status === 'won' ? 'selected' : ''}>Won</option>
+            <option value="lost" ${proposal.status === 'lost' ? 'selected' : ''}>Lost</option>
+          </select>
+          <button class="proposal-docs-btn" data-proposal-id="${proposal.id}" style="padding:4px 8px;font-size:0.75rem;margin-left:auto;">📎 Documents${proposal.documents && proposal.documents.length > 0 ? ' (' + proposal.documents.length + ')' : ''}</button>
+        </div>
+      </div>
+      <div class="project-metric">
+        <span style="font-size:0.8rem;">Value: ${formatCurrency(proposal.proposedValue || 0)}</span>
+        <span style="font-size:0.8rem;">Created On: ${proposal.createdDate || 'No date'}</span>
+        ${statusClass ? `<span class="status-pill ${statusClass}">${proposal.status.charAt(0).toUpperCase() + proposal.status.slice(1)}</span>` : ''}
+      </div>
+    `;
+    
+    // Click to edit
+    item.addEventListener('click', (e) => {
+      if (!e.target.closest('.proposal-status-select') && !e.target.closest('.proposal-title-input') && !e.target.closest('.proposal-docs-btn')) {
+        showEditProposalModal(proposal);
+      }
+    });
+    
+    empProposalListEl.appendChild(item);
+    
+    // Add event listener for title input
+    const titleInput = item.querySelector('.proposal-title-input');
+    if (titleInput) {
+      titleInput.addEventListener('blur', (e) => {
+        const newName = e.target.value.trim();
+        if (newName && newName !== proposal.name) {
+          proposal.name = newName;
+          // Could add fetch here to save to backend
+        }
+      });
+      titleInput.addEventListener('click', (e) => e.stopPropagation());
+    }
+  });
+  
+  // Hook up status change handlers
+  empProposalListEl.querySelectorAll(".proposal-status-select").forEach((select) => {
+    select.addEventListener("change", (e) => {
+      const proposalId = select.dataset.proposalId;
+      const proposal = proposals.find(p => p.id === proposalId);
+      if (proposal) {
+        proposal.status = e.target.value;
+        renderEmployeeProposals();
+      }
+    });
+  });
+  
+  // Hook up documents button handlers
+  empProposalListEl.querySelectorAll(".proposal-docs-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const proposalId = btn.dataset.proposalId;
+      const proposal = proposals.find(p => p.id === proposalId);
+      if (proposal) {
+        showProposalDocsModal(proposal);
+      }
+    });
+  });
+  
+  // Setup filter handler
+  if (empProposalStatusFilter) {
+    empProposalStatusFilter.removeEventListener('change', renderEmployeeProposals);
+    empProposalStatusFilter.addEventListener('change', renderEmployeeProposals);
+  }
+  
+  // Setup add proposal button
+  if (empAddProposalBtn) {
+    empAddProposalBtn.onclick = () => showCreateProposalModal();
+  }
+}
+
+function showCreateProposalModal() {
+  const modalOverlay = document.createElement('div');
+  modalOverlay.style.cssText = `
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0,0,0,0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  `;
+  
+  const modalBox = document.createElement('div');
+  modalBox.style.cssText = `
+    background: white;
+    padding: 24px;
+    border-radius: 8px;
+    max-width: 500px;
+    width: 90%;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+  `;
+  
+  modalBox.innerHTML = `
+    <h3 style="margin-top:0;">Create New Proposal</h3>
+    <div style="margin-bottom:12px;">
+      <label style="display:block;margin-bottom:4px;font-weight:500;">Proposal Title:</label>
+      <input type="text" id="new-proposal-title" placeholder="Enter proposal title" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+    </div>
+    <div style="margin-bottom:12px;">
+      <label style="display:block;margin-bottom:4px;font-weight:500;">Client Name:</label>
+      <input type="text" id="new-proposal-client" placeholder="Enter client name" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+    </div>
+    <div style="margin-bottom:12px;">
+      <label style="display:block;margin-bottom:4px;font-weight:500;">Project Manager:</label>
+      <select id="new-proposal-pm" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+        <option value="">Unassigned</option>
+        <option value="Brian Hunt">Brian Hunt</option>
+        <option value="Kelsey Spivey">Kelsey Spivey</option>
+        <option value="JV">JV</option>
+      </select>
+    </div>
+    <div style="margin-bottom:12px;">
+      <label style="display:block;margin-bottom:4px;font-weight:500;">Proposed Value:</label>
+      <input type="number" id="new-proposal-value" placeholder="0" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+    </div>
+    <div style="margin-bottom:12px;">
+      <label style="display:block;margin-bottom:4px;font-weight:500;">Creation Date:</label>
+      <input type="date" id="new-proposal-date" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+    </div>
+    <div style="margin-bottom:16px;">
+      <label style="display:block;margin-bottom:4px;font-weight:500;">Status:</label>
+      <select id="new-proposal-status" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+        <option value="draft">Draft</option>
+        <option value="submitted">Submitted</option>
+        <option value="won">Won</option>
+        <option value="lost">Lost</option>
+      </select>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button id="modal-cancel" style="padding:8px 16px;background:#ccc;border:none;border-radius:4px;cursor:pointer;">Cancel</button>
+      <button id="modal-save" style="padding:8px 16px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;">Create Proposal</button>
+    </div>
+  `;
+  
+  modalOverlay.appendChild(modalBox);
+  document.body.appendChild(modalOverlay);
+  
+  const titleInput = modalBox.querySelector('#new-proposal-title');
+  const clientInput = modalBox.querySelector('#new-proposal-client');
+  const pmInput = modalBox.querySelector('#new-proposal-pm');
+  const valueInput = modalBox.querySelector('#new-proposal-value');
+  const dateInput = modalBox.querySelector('#new-proposal-date');
+  const statusSelect = modalBox.querySelector('#new-proposal-status');
+  const saveBtn = modalBox.querySelector('#modal-save');
+  const cancelBtn = modalBox.querySelector('#modal-cancel');
+  
+  dateInput.value = new Date().toISOString().slice(0, 10);
+  titleInput.focus();
+  
+  const cleanup = () => {
+    modalOverlay.remove();
+  };
+  
+  saveBtn.addEventListener('click', () => {
+    const title = titleInput.value.trim();
+    const clientName = clientInput.value.trim();
+    const pm = pmInput.value.trim();
+    const value = parseFloat(valueInput.value) || 0;
+    const createdDate = dateInput.value;
+    const status = statusSelect.value;
+    
+    if (!title) {
+      alert('Please enter a proposal title');
+      return;
+    }
+    
+    const newId = 'PROP-' + new Date().getFullYear() + '-' + String(proposals.length + 1).padStart(3, '0');
+    const newProposal = {
+      id: newId,
+      name: title,
+      clientName: clientName,
+      pm: pm,
+      status: status,
+      proposedValue: value,
+      createdDate: createdDate,
+      submittedDate: status === 'submitted' ? createdDate : null,
+      description: ''
+    };
+    
+    proposals.push(newProposal);
+    cleanup();
+    renderProposals();
+  });
+  
+  cancelBtn.addEventListener('click', cleanup);
+  modalOverlay.addEventListener('click', (e) => {
+    if (e.target === modalOverlay) cleanup();
+  });
+}
+
+function showEditProposalModal(proposal) {
+  const modalOverlay = document.createElement('div');
+  modalOverlay.style.cssText = `
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0,0,0,0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  `;
+  
+  const modalBox = document.createElement('div');
+  modalBox.style.cssText = `
+    background: white;
+    padding: 24px;
+    border-radius: 8px;
+    max-width: 500px;
+    width: 90%;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+  `;
+  
+  modalBox.innerHTML = `
+    <h3 style="margin-top:0;">Edit Proposal</h3>
+    <div style="margin-bottom:12px;">
+      <label style="display:block;margin-bottom:4px;font-weight:500;">Proposal Title:</label>
+      <input type="text" id="edit-proposal-title" value="${proposal.name}" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+    </div>
+    <div style="margin-bottom:12px;">
+      <label style="display:block;margin-bottom:4px;font-weight:500;">Client Name:</label>
+      <input type="text" id="edit-proposal-client" value="${proposal.clientName || ''}" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+    </div>
+    <div style="margin-bottom:12px;">
+      <label style="display:block;margin-bottom:4px;font-weight:500;">Project Manager:</label>
+      <select id="edit-proposal-pm" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+        <option value="" ${!proposal.pm ? 'selected' : ''}>Unassigned</option>
+        <option value="Brian Hunt" ${proposal.pm === 'Brian Hunt' ? 'selected' : ''}>Brian Hunt</option>
+        <option value="Kelsey Spivey" ${proposal.pm === 'Kelsey Spivey' ? 'selected' : ''}>Kelsey Spivey</option>
+        <option value="JV" ${proposal.pm === 'JV' ? 'selected' : ''}>JV</option>
+      </select>
+    </div>
+    <div style="margin-bottom:12px;">
+      <label style="display:block;margin-bottom:4px;font-weight:500;">Proposed Value:</label>
+      <input type="number" id="edit-proposal-value" value="${proposal.proposedValue || 0}" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+    </div>
+    <div style="margin-bottom:12px;">
+      <label style="display:block;margin-bottom:4px;font-weight:500;">Creation Date:</label>
+      <input type="date" id="edit-proposal-date" value="${proposal.createdDate || ''}" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+    </div>
+    <div style="margin-bottom:16px;">
+      <label style="display:block;margin-bottom:4px;font-weight:500;">Status:</label>
+      <select id="edit-proposal-status" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+        <option value="draft" ${proposal.status === 'draft' ? 'selected' : ''}>Draft</option>
+        <option value="submitted" ${proposal.status === 'submitted' ? 'selected' : ''}>Submitted</option>
+        <option value="won" ${proposal.status === 'won' ? 'selected' : ''}>Won</option>
+        <option value="lost" ${proposal.status === 'lost' ? 'selected' : ''}>Lost</option>
+      </select>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:space-between;">
+      <button id="modal-delete" style="padding:8px 16px;background:#dc3545;color:white;border:none;border-radius:4px;cursor:pointer;">Delete</button>
+      <div style="display:flex;gap:8px;">
+        <button id="modal-cancel" style="padding:8px 16px;background:#ccc;border:none;border-radius:4px;cursor:pointer;">Cancel</button>
+        <button id="modal-save" style="padding:8px 16px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;">Save Changes</button>
+      </div>
+    </div>
+  `;
+  
+  modalOverlay.appendChild(modalBox);
+  document.body.appendChild(modalOverlay);
+  
+  const titleInput = modalBox.querySelector('#edit-proposal-title');
+  const clientInput = modalBox.querySelector('#edit-proposal-client');
+  const pmInput = modalBox.querySelector('#edit-proposal-pm');
+  const valueInput = modalBox.querySelector('#edit-proposal-value');
+  const dateInput = modalBox.querySelector('#edit-proposal-date');
+  const statusSelect = modalBox.querySelector('#edit-proposal-status');
+  const saveBtn = modalBox.querySelector('#modal-save');
+  const cancelBtn = modalBox.querySelector('#modal-cancel');
+  const deleteBtn = modalBox.querySelector('#modal-delete');
+  
+  const cleanup = () => {
+    modalOverlay.remove();
+  };
+  
+  saveBtn.addEventListener('click', () => {
+    const title = titleInput.value.trim();
+    const clientName = clientInput.value.trim();
+    const pm = pmInput.value.trim();
+    const value = parseFloat(valueInput.value) || 0;
+    const createdDate = dateInput.value;
+    const status = statusSelect.value;
+    
+    if (!title) {
+      alert('Please enter a proposal title');
+      return;
+    }
+    
+    proposal.name = title;
+    proposal.clientName = clientName;
+    proposal.pm = pm;
+    proposal.proposedValue = value;
+    proposal.createdDate = createdDate;
+    proposal.status = status;
+    
+    cleanup();
+    renderProposals();
+  });
+  
+  deleteBtn.addEventListener('click', () => {
+    if (confirm('Are you sure you want to delete this proposal?')) {
+      const index = proposals.findIndex(p => p.id === proposal.id);
+      if (index > -1) {
+        proposals.splice(index, 1);
+      }
+      cleanup();
+      renderProposals();
+    }
+  });
+  
+  cancelBtn.addEventListener('click', cleanup);
+  modalOverlay.addEventListener('click', (e) => {
+    if (e.target === modalOverlay) cleanup();
+  });
+}
+
+function showProposalDocsModal(proposal) {
+  const modal = document.getElementById('proposal-docs-modal');
+  const modalTitle = document.getElementById('proposal-docs-modal-title');
+  const modalSubtitle = document.getElementById('proposal-docs-modal-subtitle');
+  const docsList = document.getElementById('proposal-docs-list');
+  const uploadBtn = document.getElementById('proposal-doc-upload-btn');
+  const uploadInput = document.getElementById('proposal-doc-upload');
+  const closeBtn = document.getElementById('proposal-docs-close');
+  
+  if (!modal) return;
+  
+  // Initialize documents array if it doesn't exist
+  if (!proposal.documents) {
+    proposal.documents = [];
+  }
+  
+  modalTitle.textContent = `Documents: ${proposal.name}`;
+  modalSubtitle.textContent = `${proposal.id} - Manage proposal documents`;
+  
+  function renderDocsList() {
+    docsList.innerHTML = '';
+    if (proposal.documents.length === 0) {
+      docsList.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem;">No documents uploaded yet.</p>';
+      return;
+    }
+    
+    proposal.documents.forEach((doc, index) => {
+      const docItem = document.createElement('div');
+      docItem.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#f9fafb;border-radius:4px;border:1px solid var(--border);';
+      docItem.innerHTML = `
+        <div style="display:flex;align-items:center;gap:8px;flex:1;">
+          <span style="font-size:1.2rem;">📄</span>
+          <div>
+            <div style="font-size:0.9rem;font-weight:500;">${doc.name}</div>
+            <div style="font-size:0.75rem;color:var(--text-muted);">${doc.uploadDate} • ${doc.size}</div>
+          </div>
+        </div>
+        <button class="doc-delete-btn" data-doc-index="${index}" style="padding:4px 8px;font-size:0.75rem;background:var(--danger);color:white;border:none;border-radius:4px;cursor:pointer;">Delete</button>
+      `;
+      docsList.appendChild(docItem);
+    });
+    
+    // Add delete handlers
+    docsList.querySelectorAll('.doc-delete-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const index = parseInt(btn.dataset.docIndex);
+        if (confirm('Delete this document?')) {
+          proposal.documents.splice(index, 1);
+          renderDocsList();
+          renderEmployeeProposals(); // Update the document count in the list
+        }
+      });
+    });
+  }
+  
+  renderDocsList();
+  
+  // Upload button handler
+  const uploadHandler = () => {
+    uploadInput.click();
+  };
+  
+  const fileChangeHandler = (e) => {
+    const files = Array.from(e.target.files);
+    files.forEach(file => {
+      const now = new Date();
+      const uploadDate = now.toISOString().slice(0, 10);
+      const sizeKB = (file.size / 1024).toFixed(1);
+      
+      proposal.documents.push({
+        name: file.name,
+        uploadDate: uploadDate,
+        size: `${sizeKB} KB`,
+        file: file // In production, this would be uploaded to server
+      });
+    });
+    
+    renderDocsList();
+    renderEmployeeProposals(); // Update the document count in the list
+    uploadInput.value = ''; // Reset input
+  };
+  
+  const closeHandler = () => {
+    modal.classList.add('hidden');
+    uploadBtn.removeEventListener('click', uploadHandler);
+    uploadInput.removeEventListener('change', fileChangeHandler);
+    closeBtn.removeEventListener('click', closeHandler);
+  };
+  
+  uploadBtn.addEventListener('click', uploadHandler);
+  uploadInput.addEventListener('change', fileChangeHandler);
+  closeBtn.addEventListener('click', closeHandler);
+  
+  modal.classList.remove('hidden');
 }
 
 function selectEmpProject(projectId) {
@@ -745,39 +1545,28 @@ function renderEmpTasks(project) {
           ? task.comments[task.comments.length - 1]
           : null;
 
+      const assigneeName = task.assigneeId
+        ? (employees.find(e => e.id === task.assigneeId)?.name || "Unassigned")
+        : "Unassigned";
+
+      const statusText = task.status === "not-started" ? "Not Yet Started" :
+                        task.status === "started" ? "Started" :
+                        task.status === "complete" ? "Complete" : "Not Yet Started";
+
       const card = document.createElement("div");
       card.className = "kanban-card";
-      card.draggable = true;
+      card.draggable = false;
       card.dataset.taskId = String(task.id);
 
       card.innerHTML = `
         <div class="kanban-card-header">
-          <input
-            type="text"
-            class="kanban-title-input"
-            data-task-id="${task.id}"
-            value="${task.title}"
-            title="Edit task title"
-          />
+          <div class="kanban-card-title" style="font-weight:600;">${project.id} - ${project.name}: ${task.title}</div>
           <div class="kanban-badge">${task.due || "No due date"}</div>
         </div>
         <div class="kanban-meta">
-          Assignee:
-          <select
-            class="kanban-assignee-select"
-            data-task-id="${task.id}"
-            title="Change assignee"
-          ></select>
-          <br/>
+          Assignee: ${assigneeName}<br/>
+          Status: ${statusText}<br/>
           Phase: ${task.phase || "Unassigned"}
-        </div>
-        <div class="kanban-status-row">
-          <label>Status:</label>
-          <select class="kanban-status" data-task-id="${task.id}">
-            <option value="not-started">Not Yet Started</option>
-            <option value="started">Started</option>
-            <option value="complete">Complete</option>
-          </select>
         </div>
         <div class="kanban-comment-latest">
           ${
@@ -786,13 +1575,8 @@ function renderEmpTasks(project) {
               : "<span style='color:var(--text-muted);'>No comments yet.</span>"
           }
         </div>
-        <input
-          type="text"
-          class="kanban-comment-input"
-          data-task-id="${task.id}"
-          placeholder="Add a comment and press Enter…"
-        />
-        <div style="margin-top:6px;text-align:right;">
+        <div style="margin-top:6px;display:flex;justify-content:space-between;align-items:center;">
+          <button class="kanban-edit-task" data-task-id="${task.id}" style="font-size:0.75rem;padding:4px 8px;">Edit</button>
           <button class="kanban-delete-task" data-task-id="${task.id}" style="font-size:0.75rem;padding:4px 6px;color:#d9534f;">Delete</button>
         </div>
       `;
@@ -800,14 +1584,22 @@ function renderEmpTasks(project) {
 card.addEventListener("click", (e) => {
   // Don’t trigger when clicking on title input, status, assignee, or comment input
   if (
-    e.target.closest("input") ||
-    e.target.closest("select")
+    e.target.closest("button")
   ) {
     return;
   }
 
-  openTaskCommentsModal(task, project);
+  openTaskEditModal(task, project);
 });
+
+      // Edit button
+      const editBtn = card.querySelector('.kanban-edit-task');
+      if (editBtn) {
+        editBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openTaskEditModal(task, project);
+        });
+      }
 
       // Drag events for the card
       card.addEventListener("dragstart", (e) => {
@@ -879,99 +1671,13 @@ card.addEventListener("click", (e) => {
     }
   });
 
-  // Hook up STATUS dropdowns
-  empTasksBoard.querySelectorAll(".kanban-status").forEach((selectEl) => {
-    const taskId = Number(selectEl.dataset.taskId);
-    const task = tasks.find((t) => t.id === taskId);
-    if (!task) return;
-
-    // Initialize value
-    selectEl.value = task.status || "not-started";
-
-    selectEl.addEventListener("change", (e) => {
-      task.status = e.target.value;
-      renderEmpTracker(project);
-      renderClientProgress(project);
-      renderDashboard();
-    });
-  });
-
-  // Hook up ASSIGNEE dropdowns
-  empTasksBoard
-    .querySelectorAll(".kanban-assignee-select")
-    .forEach((selectEl) => {
-      const taskId = Number(selectEl.dataset.taskId);
-      const task = tasks.find((t) => t.id === taskId);
-      if (!task) return;
-
-      // Clear existing options
-      selectEl.innerHTML = "";
-
-      // Unassigned option
-      const noneOpt = document.createElement("option");
-      noneOpt.value = "";
-      noneOpt.textContent = "Unassigned";
-      selectEl.appendChild(noneOpt);
-
-      // Employees list
-      (employees || []).forEach((emp) => {
-        const opt = document.createElement("option");
-        opt.value = emp.id;
-        opt.textContent = emp.name;
-        selectEl.appendChild(opt);
-      });
-
-      // Set current value
-      if (task.assigneeId) {
-        selectEl.value = task.assigneeId;
-      }
-
-      // Update task when changed
-      selectEl.addEventListener("change", (e) => {
-        const newAssigneeId = e.target.value || null;
-        task.assigneeId = newAssigneeId;
-        // Optional full re-render to keep everything in sync
-        renderEmpTasks(project);
-        renderEmpTracker(project);
-        renderClientProgress(project);
-        renderDashboard();
-      });
-    });
-
-  // Hook up comment inputs
-  empTasksBoard
-    .querySelectorAll(".kanban-comment-input")
-    .forEach((inputEl) => {
-      const taskId = Number(inputEl.dataset.taskId);
-      const task = tasks.find((t) => t.id === taskId);
-      if (!task) return;
-
-      inputEl.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && inputEl.value.trim()) {
-          const now = new Date();
-          const ts = now.toISOString().slice(0, 16).replace("T", " ");
-          task.comments = task.comments || [];
-          task.comments.push({
-            text: inputEl.value.trim(),
-            author: "PM/Team Member",
-            timestamp: ts,
-          });
-          inputEl.value = "";
-          // Re-render so latest comment shows
-          renderEmpTasks(project);
-          renderEmpTracker(project);
-          renderClientProgress(project);
-          renderDashboard();
-        }
-      });
-    });
-
   // Hook up delete task buttons
   empTasksBoard
     .querySelectorAll(".kanban-delete-task")
     .forEach((deleteBtn) => {
       const taskId = Number(deleteBtn.dataset.taskId);
-      deleteBtn.addEventListener("click", async () => {
+      deleteBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
         if (!confirm("Delete this task?")) return;
         const idx = tasks.findIndex((t) => t.id === taskId);
         if (idx >= 0) {
@@ -1034,84 +1740,78 @@ card.addEventListener("click", (e) => {
   });
 
   // Add controls for creating new task and phase
-  // Remove any existing board controls to prevent duplicates
-  const existingControls = empTasksBoard.parentElement.querySelector("div[style*='margin-top:12px']");
-  if (existingControls) {
-    existingControls.remove();
-  }
+  const empTasksControls = document.getElementById("emp-tasks-controls");
+  if (empTasksControls) {
+    empTasksControls.innerHTML = `
+      <button id="emp-btn-add-task" style="padding:8px 12px;font-size:0.85rem;">+ New Task</button>
+      <button id="emp-btn-add-phase" style="padding:8px 12px;font-size:0.85rem;">+ New Phase</button>
+    `;
 
-  const boardControls = document.createElement("div");
-  boardControls.style.cssText = "margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;";
-  boardControls.innerHTML = `
-    <button id="btn-add-task" style="padding:8px 12px;font-size:0.85rem;">+ New Task</button>
-    <button id="btn-add-phase" style="padding:8px 12px;font-size:0.85rem;">+ New Phase</button>
-  `;
-  empTasksBoard.parentElement.appendChild(boardControls);
-
-  // Hook up "Add Task" button
-  const addTaskBtn = boardControls.querySelector("#btn-add-task");
-  if (addTaskBtn) {
-    addTaskBtn.addEventListener("click", async () => {
-      const title = prompt("Enter task title:");
-      if (!title) return;
-      const phase = prompt("Enter phase name (or leave blank for 'Unassigned'):");
-      const newId = Math.max(...tasks.map((t) => t.id), 0) + 1;
-      const newTask = {
-        id: newId,
-        title: title.trim(),
-        phase: phase ? phase.trim() : "Unassigned",
-        status: "not-started",
-        assigneeId: null,
-        due: null,
-        comments: [],
-      };
-      tasks.push(newTask);
-      renderEmpTasks(project);
-      renderEmpTracker(project);
-      renderClientProgress(project);
-
-      // Persist to backend
-      try {
-        const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}/tasks`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tasks }),
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || 'Save failed');
-        }
-        console.log('Task created and saved');
-      } catch (err) {
-        console.error('Failed to save new task', err);
-        // Revert
-        const idx = tasks.findIndex((t) => t.id === newId);
-        if (idx >= 0) tasks.splice(idx, 1);
+    // Hook up "Add Task" button
+    const addTaskBtn = empTasksControls.querySelector("#emp-btn-add-task");
+    if (addTaskBtn) {
+      addTaskBtn.addEventListener("click", async () => {
+        const title = prompt("Enter task title:");
+        if (!title) return;
+        const phase = prompt("Enter phase name (or leave blank for 'Unassigned'):");
+        const newId = Math.max(...tasks.map((t) => t.id), 0) + 1;
+        const newTask = {
+          id: newId,
+          title: title.trim(),
+          phase: phase ? phase.trim() : "Unassigned",
+          status: "not-started",
+          assigneeId: null,
+          due: null,
+          comments: [],
+        };
+        tasks.push(newTask);
         renderEmpTasks(project);
-        alert('Failed to save new task. Reverted.');
-      }
-    });
-  }
+        renderEmpTracker(project);
+        renderClientProgress(project);
 
-  // Hook up "Add Phase" button
-  const addPhaseBtn = boardControls.querySelector("#btn-add-phase");
-  if (addPhaseBtn) {
-    addPhaseBtn.addEventListener("click", () => {
-      const phaseName = prompt("Enter new phase name:");
-      if (!phaseName) return;
-      const trimmed = phaseName.trim();
-      // Check if phase already exists
-      if (Object.keys(phases).includes(trimmed)) {
-        alert("Phase already exists!");
-        return;
-      }
-      // Create empty phase column (no tasks yet)
-      const emptyPhases = { ...phases, [trimmed]: [] };
-      // Re-render to show new empty column
-      renderEmpTasks(project);
-      renderEmpTracker(project);
-      renderClientProgress(project);
-    });
+        // Persist to backend
+        try {
+          const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}/tasks`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tasks }),
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || 'Save failed');
+          }
+          console.log('Task created and saved');
+        } catch (err) {
+          console.error('Failed to save new task', err);
+          // Revert
+          const idx = tasks.findIndex((t) => t.id === newId);
+          if (idx >= 0) tasks.splice(idx, 1);
+          renderEmpTasks(project);
+          alert('Failed to save new task. Reverted.');
+        }
+      });
+    }
+
+    // Hook up "Add Phase" button
+    const addPhaseBtn = empTasksControls.querySelector("#emp-btn-add-phase");
+    if (addPhaseBtn) {
+      addPhaseBtn.addEventListener("click", () => {
+        const phaseName = prompt("Enter new phase name:");
+        if (!phaseName) return;
+        const trimmed = phaseName.trim();
+        // Check if phase already exists
+        if (Object.keys(phases).includes(trimmed)) {
+          alert("Phase already exists!");
+          return;
+        }
+        // Create empty phase column (no tasks yet)
+        phases[trimmed] = [];
+        // Re-render to show new empty column
+        renderEmpTasks(project);
+        renderEmpTracker(project);
+        renderClientProgress(project);
+      });
+    }
   }
 }
 
@@ -1176,6 +1876,16 @@ function renderEmpComms(project) {
     localChats.employee.client[projId] = [...(project.chats?.client || [])];
   }
 
+  // Clear unread counts when viewing this project's comms
+  if (unreadMessages.subcontractor[projId]) {
+    unreadMessages.subcontractor[projId] = 0;
+    updateUnreadBadges();
+  }
+  if (unreadMessages.client[projId]) {
+    unreadMessages.client[projId] = 0;
+    updateUnreadBadges();
+  }
+
   const subMessages = localChats.employee.subcontractor[projId];
   empSubChat.innerHTML = subMessages.length
     ? subMessages
@@ -1229,29 +1939,99 @@ empSubInput.addEventListener("keypress", (e) => {
   }
 });
 
-empClientSend.addEventListener("click", () => {
-  if (!activeEmpProjectId || !empClientInput.value.trim()) return;
-  const projId = activeEmpProjectId;
-  const now = new Date();
-  const timestamp = now.toISOString().slice(0, 16).replace("T", " ");
-  localChats.employee.client[projId] =
-    localChats.employee.client[projId] || [];
-  localChats.employee.client[projId].push({
-    from: "RCE",
-    text: empClientInput.value.trim(),
-    timestamp,
+if (empClientSend) {
+  empClientSend.addEventListener("click", () => {
+    if (!activeEmpProjectId || !empClientInput.value.trim()) return;
+    const projId = activeEmpProjectId;
+    const now = new Date();
+    const timestamp = now.toISOString().slice(0, 16).replace("T", " ");
+    localChats.employee.client[projId] =
+      localChats.employee.client[projId] || [];
+    localChats.employee.client[projId].push({
+      from: "RCE",
+      text: empClientInput.value.trim(),
+      timestamp,
+    });
+    empClientInput.value = "";
+    const project = projects.find((p) => p.id === projId);
+    if (project) renderEmpComms(project);
   });
-  empClientInput.value = "";
-  const project = projects.find((p) => p.id === projId);
-  if (project) renderEmpComms(project);
-});
+}
 
-empClientInput.addEventListener("keypress", (e) => {
-  if (e.key === "Enter") {
-    e.preventDefault();
-    empClientSend.click();
-  }
-});
+if (empClientInput) {
+  empClientInput.addEventListener("keypress", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (empClientSend) empClientSend.click();
+    }
+  });
+}
+
+// Simulate message buttons for testing notifications
+const empSubSimulate = document.getElementById("emp-sub-simulate");
+const empClientSimulate = document.getElementById("emp-client-simulate");
+
+if (empSubSimulate) {
+  empSubSimulate.addEventListener("click", () => {
+    if (!activeEmpProjectId) return;
+    const projId = activeEmpProjectId;
+    const now = new Date();
+    const timestamp = now.toISOString().slice(0, 16).replace("T", " ");
+    
+    localChats.employee.subcontractor[projId] = localChats.employee.subcontractor[projId] || [];
+    localChats.employee.subcontractor[projId].push({
+      from: "Subcontractor",
+      text: "This is a simulated message from the subcontractor",
+      timestamp,
+    });
+    
+    // Increment unread count
+    unreadMessages.subcontractor[projId] = (unreadMessages.subcontractor[projId] || 0) + 1;
+    updateUnreadBadges();
+    
+    // Show notification
+    const project = projects.find(p => p.id === projId);
+    showNotification(
+      "New Subcontractor Message",
+      `${project ? project.name : projId}: New message from subcontractor`,
+      null
+    );
+    playNotificationSound();
+    
+    renderEmpComms(project);
+  });
+}
+
+if (empClientSimulate) {
+  empClientSimulate.addEventListener("click", () => {
+    if (!activeEmpProjectId) return;
+    const projId = activeEmpProjectId;
+    const now = new Date();
+    const timestamp = now.toISOString().slice(0, 16).replace("T", " ");
+    
+    localChats.employee.client[projId] = localChats.employee.client[projId] || [];
+    localChats.employee.client[projId].push({
+      from: "Client",
+      text: "This is a simulated message from the client",
+      timestamp,
+    });
+    
+    // Increment unread count
+    unreadMessages.client[projId] = (unreadMessages.client[projId] || 0) + 1;
+    updateUnreadBadges();
+    
+    // Show notification
+    const project = projects.find(p => p.id === projId);
+    showNotification(
+      "New Client Message",
+      `${project ? project.name : projId}: New message from client`,
+      null
+    );
+    playNotificationSound();
+    
+    renderEmpComms(project);
+  });
+}
 
 // Document upload and management
 function renderEmpDocuments(project) {
@@ -1574,7 +2354,8 @@ empDocCreateSectionBtn.addEventListener('click', () => {
 });
 
 document.querySelectorAll("[data-emp-tab]").forEach((tabEl) => {
-  tabEl.addEventListener("click", () => {
+  tabEl.addEventListener("click", (e) => {
+    console.log('Tab clicked:', tabEl.dataset.empTab);
     const tabName = tabEl.dataset.empTab;
     document
       .querySelectorAll("[data-emp-tab]")
@@ -1583,7 +2364,12 @@ document.querySelectorAll("[data-emp-tab]").forEach((tabEl) => {
     document
       .querySelectorAll("[id^='emp-panel-']")
       .forEach((panel) => panel.classList.remove("active"));
-    document.getElementById(`emp-panel-${tabName}`).classList.add("active");
+    const targetPanel = document.getElementById(`emp-panel-${tabName}`);
+    if (targetPanel) {
+      targetPanel.classList.add("active");
+    } else {
+      console.error('Panel not found:', `emp-panel-${tabName}`);
+    }
   });
 });
 
@@ -1675,13 +2461,13 @@ function renderDashboard() {
             class="kanban-title-input"
             data-task-id="${task.id}"
             data-project-id="${task.projectId}"
-            value="${task.title}"
+            value="${task.projectId} - ${task.projectName}: ${task.title}"
             title="Edit task title"
           />
           <div class="kanban-badge">${task.due || "No due date"}</div>
         </div>
         <div class="kanban-meta">
-          <strong>Project:</strong> ${task.projectName}
+          <strong style="font-size:0.95rem;">Project:</strong> ${task.projectName}
           <br/>
           <strong>Status:</strong> <span style="display:inline-block;padding:2px 6px;border-radius:2px;background-color:${statusColor};color:white;font-size:0.7rem;">${statusLabel}</span>
         </div>
@@ -1795,7 +2581,7 @@ function renderDashboard() {
               }
             }
             if (allSuccess) {
-              renderDashboard();
+              refreshAllViews();
             } else {
               throw new Error('One or more saves failed');
             }
@@ -1847,7 +2633,7 @@ function renderDashboard() {
           body: JSON.stringify({ tasks: project.tasks }),
         });
         if (!res.ok) throw new Error('Save failed');
-        renderDashboard();
+        refreshAllViews();
       } catch (err) {
         console.error('Failed to save status', err);
         alert('Failed to save status');
@@ -1883,7 +2669,7 @@ function renderDashboard() {
             body: JSON.stringify({ tasks: project.tasks }),
           });
           if (!res.ok) throw new Error('Save failed');
-          renderDashboard();
+          refreshAllViews();
         } catch (err) {
           console.error('Failed to save comment', err);
           alert('Failed to save comment');
@@ -1921,6 +2707,7 @@ function renderDashboard() {
         btn.disabled = true;
         btn.textContent = "✓ Acknowledged";
         btn.style.backgroundColor = "#6c757d";
+        refreshAllViews();
       } catch (err) {
         console.error('Failed to acknowledge task', err);
         alert('Failed to acknowledge task');
@@ -1952,11 +2739,11 @@ function renderDashboard() {
             body: JSON.stringify({ tasks }),
           });
           if (!res.ok) throw new Error('Save failed');
-          renderDashboard();
+          refreshAllViews();
         } catch (err) {
           console.error('Failed to delete task', err);
           tasks.splice(idx, 0, deletedTask);
-          renderDashboard();
+          refreshAllViews();
           alert('Failed to delete task');
         }
       }
@@ -1994,7 +2781,7 @@ function renderDashboard() {
           body: JSON.stringify({ tasks: project.tasks }),
         });
         if (!res.ok) throw new Error('Save failed');
-        renderDashboard();
+        refreshAllViews();
       } catch (err) {
         console.error('Failed to move task', err);
         alert('Failed to move task');
@@ -2101,7 +2888,7 @@ function renderDashboard() {
         });
         if (!res.ok) throw new Error('Save failed');
         cleanup();
-        renderDashboard();
+        refreshAllViews();
       } catch (err) {
         console.error('Failed to create task', err);
         alert('Failed to create task');
@@ -2207,7 +2994,7 @@ function renderDashboard() {
         });
         if (!res.ok) throw new Error('Save failed');
         cleanup();
-        renderDashboard();
+        refreshAllViews();
       } catch (err) {
         console.error('Failed to create section', err);
         alert('Failed to create section');
@@ -2225,10 +3012,137 @@ function renderDashboard() {
   dashboardControls.appendChild(addPhaseBtn);
 }
 
+function renderTeamTasks() {
+  const teamTasksBoard = document.getElementById("team-tasks-kanban-board");
+  if (!teamTasksBoard) return;
+  
+  teamTasksBoard.innerHTML = "";
+  
+  // Get all tasks from all projects, grouped by assignee
+  const tasksByEmployee = {};
+  
+  employees.forEach(emp => {
+    tasksByEmployee[emp.id] = {
+      name: emp.name,
+      tasks: []
+    };
+  });
+  
+  projects.forEach(project => {
+    (project.tasks || []).forEach(task => {
+      if (task.assigneeId && tasksByEmployee[task.assigneeId]) {
+        tasksByEmployee[task.assigneeId].tasks.push({
+          ...task,
+          projectId: project.id,
+          projectName: project.name
+        });
+      }
+    });
+  });
+  
+  // Create a column for each employee
+  Object.entries(tasksByEmployee).forEach(([empId, empData]) => {
+    const col = document.createElement("div");
+    col.className = "kanban-column";
+    col.dataset.assignee = empId;
+    
+    const taskCount = empData.tasks.length;
+    
+    col.innerHTML = `
+      <div class="kanban-column-header">
+        <div class="kanban-column-title">${empData.name}</div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div class="kanban-column-count">${taskCount} task(s)</div>
+          <button class="kanban-edit-employee" data-emp-id="${empId}" title="Rename employee" style="font-size:0.78rem;padding:4px 6px;">✎</button>
+        </div>
+      </div>
+      <div class="kanban-tasks"></div>
+    `;
+    
+    const listEl = col.querySelector(".kanban-tasks");
+    
+    empData.tasks.forEach(task => {
+      const statusColor = task.status === "complete" ? "#28a745" : task.status === "started" ? "#ffc107" : "#ccc";
+      const statusLabel = task.status === "complete" ? "Complete" : task.status === "started" ? "Started" : "Not Started";
+      
+      // Find the actual project to pass to edit modal
+      const project = projects.find(p => p.id === task.projectId);
+      
+      const card = document.createElement("div");
+      card.className = "kanban-card";
+      card.style.cursor = "pointer";
+      card.innerHTML = `
+        <div class="kanban-card-header">
+          <div style="font-weight:600;font-size:0.9rem;">${task.projectId} - ${task.projectName}: ${task.title}</div>
+          <div class="kanban-badge">${task.due || "No due date"}</div>
+        </div>
+        <div class="kanban-meta">
+          <strong style="font-size:0.95rem;">Project:</strong> ${task.projectName}
+          <br/>
+          <strong>Phase:</strong> ${task.phase || "Unassigned"}
+          <br/>
+          <strong>Status:</strong> <span style="display:inline-block;padding:2px 6px;border-radius:2px;background-color:${statusColor};color:white;font-size:0.7rem;">${statusLabel}</span>
+        </div>
+        <div style="margin-top:6px;display:flex;justify-content:space-between;align-items:center;">
+          <button class="team-task-edit-btn" style="font-size:0.75rem;padding:4px 8px;">Edit</button>
+        </div>
+      `;
+      
+      // Add click handler to open edit modal
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        if (project) {
+          openTaskEditModal(task, project);
+        }
+      });
+      
+      // Edit button handler
+      const editBtn = card.querySelector('.team-task-edit-btn');
+      if (editBtn) {
+        editBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (project) {
+            openTaskEditModal(task, project);
+          }
+        });
+      }
+      
+      listEl.appendChild(card);
+    });
+    
+    // Hook up employee rename button
+    const editEmpBtn = col.querySelector('.kanban-edit-employee');
+    if (editEmpBtn) {
+      editEmpBtn.addEventListener('click', () => {
+        const empId = editEmpBtn.dataset.empId;
+        const employee = employees.find(e => e.id === empId);
+        if (!employee) return;
+        
+        const oldName = employee.name;
+        const newName = prompt('Rename employee', oldName);
+        if (!newName) return;
+        const trimmed = newName.trim();
+        if (!trimmed || trimmed === oldName) return;
+        
+        // Update employee name
+        employee.name = trimmed;
+        
+        // Re-render team tasks view
+        renderTeamTasks();
+        
+        // Optionally persist to backend
+        console.log('Employee renamed:', empId, 'from', oldName, 'to', trimmed);
+      });
+    }
+    
+    teamTasksBoard.appendChild(col);
+  });
+}
+
 // ===========================
 // CLIENT VIEW LOGIC
 // ===========================
-const clientSelectEl = document.getElementById("client-select");
+
 const clientProjectListEl = document.getElementById("client-project-list");
 const clientProjectCountEl = document.getElementById("client-project-count");
 const clientDetailTitle = document.getElementById("client-detail-title");
@@ -2251,27 +3165,16 @@ const clientChatSend = document.getElementById("client-chat-send");
 let activeClientId = null;
 let activeClientProjectId = null;
 
-function initClientSelect() {
-  if (!clients.length && currentUserRole === "client" && projects.length) {
-    // fallback: client has one implicit id from their projects
-    const firstClientId = projects[0].clientId;
-    activeClientId = firstClientId;
-    clientSelectEl.innerHTML = `<option value="${firstClientId}">${projects[0].clientName ||
-      "Client"}</option>`;
-    clientSelectEl.value = firstClientId;
-  } else {
-    activeClientId = clients[0]?.id || null;
-    clientSelectEl.innerHTML = clients
-      .map((c) => `<option value="${c.id}">${c.name}</option>`)
-      .join("");
-    if (activeClientId) clientSelectEl.value = activeClientId;
+function initClientView() {
+  // Auto-detect client from their login credentials
+  // The server already filters projects to only show this client's projects
+  if (currentUserRole === "client") {
+    if (projects.length > 0) {
+      activeClientId = projects[0].clientId;
+    } else if (clients.length > 0) {
+      activeClientId = clients[0].id;
+    }
   }
-
-  clientSelectEl.addEventListener("change", () => {
-    activeClientId = clientSelectEl.value;
-    renderClientProjectList();
-    resetClientDetail();
-  });
 }
 
 function renderClientProjectList() {
@@ -2525,18 +3428,80 @@ function renderClientProgress(project) {
     clientPhaseBubbles.appendChild(bubble);
   });
 
-  if (project.erosionReports && project.erosionReports.length) {
-    const wrap = document.createElement("div");
-    wrap.style.marginTop = "8px";
-    wrap.innerHTML = `<div style="font-size:0.8rem;font-weight:600;margin-bottom:4px;">Erosion Monitoring Reports</div>`;
-    project.erosionReports.forEach((r) => {
-      const link = document.createElement("div");
-      link.style.fontSize = "0.78rem";
-      link.innerHTML = `• <a href="${r.href}" target="_blank">${r.linkText}</a> (${r.date})`;
-      wrap.appendChild(link);
-    });
-    clientPhaseBubbles.appendChild(wrap);
+  // Render erosion reports list
+  renderClientErosionReports(project);
+
+  // Setup upload button handler
+  const uploadBtn = document.getElementById('client-upload-erosion-btn');
+  if (uploadBtn) {
+    uploadBtn.onclick = () => handleClientErosionUpload(project);
   }
+}
+
+function renderClientErosionReports(project) {
+  const reportsList = document.getElementById('client-erosion-reports-list');
+  if (!reportsList) return;
+
+  const reports = project.erosionReports || [];
+  
+  if (reports.length === 0) {
+    reportsList.innerHTML = '<div style="font-size:0.78rem;color:var(--text-muted);font-style:italic;">No erosion monitoring reports uploaded yet.</div>';
+    return;
+  }
+
+  reportsList.innerHTML = `
+    <div style="font-size:0.8rem;font-weight:600;margin-bottom:6px;">Erosion Monitoring Reports</div>
+    ${reports.map((r, idx) => `
+      <div style="font-size:0.78rem;margin-bottom:4px;display:flex;align-items:center;gap:8px;">
+        <span>📄 <a href="${r.href}" target="_blank" style="color:var(--primary);">${r.linkText}</a></span>
+        <span style="color:var(--text-muted);font-size:0.7rem;">(${r.date})</span>
+        <button onclick="deleteClientErosionReport('${project.id}', ${idx})" style="font-size:0.7rem;padding:2px 6px;background:#dc3545;color:white;border:none;border-radius:3px;cursor:pointer;">Delete</button>
+      </div>
+    `).join('')}
+  `;
+}
+
+function handleClientErosionUpload(project) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.pdf,.doc,.docx,.xls,.xlsx';
+  
+  input.onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    
+    const reader = new FileReader();
+    reader.onload = () => {
+      const newReport = {
+        linkText: file.name,
+        href: reader.result,
+        date: new Date().toISOString().slice(0, 10)
+      };
+      
+      if (!project.erosionReports) {
+        project.erosionReports = [];
+      }
+      project.erosionReports.push(newReport);
+      
+      renderClientErosionReports(project);
+      alert('Erosion monitoring report uploaded successfully!');
+    };
+    reader.readAsDataURL(file);
+  };
+  
+  input.click();
+}
+
+function deleteClientErosionReport(projectId, reportIndex) {
+  if (!confirm('Are you sure you want to delete this erosion monitoring report?')) {
+    return;
+  }
+  
+  const project = projects.find(p => p.id === projectId);
+  if (!project || !project.erosionReports) return;
+  
+  project.erosionReports.splice(reportIndex, 1);
+  renderClientErosionReports(project);
 }
 
 function renderClientComms(project) {
@@ -2963,6 +3928,129 @@ document.querySelectorAll("[data-sub-tab]").forEach((tabEl) => {
       .getElementById(`sub-panel-${tabName}`)
       .classList.add("active");
   });
+});
+
+// ===========================
+// TASK EDIT MODAL
+// ===========================
+let currentEditingTask = null;
+let currentEditingProject = null;
+
+function openTaskEditModal(task, project) {
+  const taskEditModal = document.getElementById("task-edit-modal");
+  const taskEditTitle = document.getElementById("task-edit-title");
+  const taskEditPhase = document.getElementById("task-edit-phase");
+  const taskEditDue = document.getElementById("task-edit-due");
+  const taskEditAssignee = document.getElementById("task-edit-assignee");
+  const taskEditStatus = document.getElementById("task-edit-status");
+  
+  if (!taskEditModal) {
+    console.error("Task edit modal not found");
+    return;
+  }
+  
+  currentEditingTask = task;
+  currentEditingProject = project;
+  
+  // Populate form
+  taskEditTitle.value = task.title || "";
+  taskEditPhase.value = task.phase || "";
+  taskEditDue.value = task.due || "";
+  taskEditStatus.value = task.status || "not-started";
+  
+  // Populate assignee dropdown
+  taskEditAssignee.innerHTML = "";
+  const noneOpt = document.createElement("option");
+  noneOpt.value = "";
+  noneOpt.textContent = "Unassigned";
+  taskEditAssignee.appendChild(noneOpt);
+  
+  (employees || []).forEach((emp) => {
+    const opt = document.createElement("option");
+    opt.value = emp.id;
+    opt.textContent = emp.name;
+    taskEditAssignee.appendChild(opt);
+  });
+  
+  if (task.assigneeId) {
+    taskEditAssignee.value = task.assigneeId;
+  }
+  
+  taskEditModal.classList.remove("hidden");
+}
+
+function closeTaskEditModal() {
+  const taskEditModal = document.getElementById("task-edit-modal");
+  if (taskEditModal) {
+    taskEditModal.classList.add("hidden");
+  }
+  currentEditingTask = null;
+  currentEditingProject = null;
+}
+
+// Setup event listeners when DOM is ready
+document.addEventListener("DOMContentLoaded", () => {
+  const taskEditSave = document.getElementById("task-edit-save");
+  const taskEditCancel = document.getElementById("task-edit-cancel");
+  const taskEditModal = document.getElementById("task-edit-modal");
+
+  if (taskEditSave) {
+    taskEditSave.addEventListener("click", async () => {
+      if (!currentEditingTask || !currentEditingProject) return;
+      
+      const taskEditTitle = document.getElementById("task-edit-title");
+      const taskEditPhase = document.getElementById("task-edit-phase");
+      const taskEditDue = document.getElementById("task-edit-due");
+      const taskEditAssignee = document.getElementById("task-edit-assignee");
+      const taskEditStatus = document.getElementById("task-edit-status");
+      
+      // Update task object
+      currentEditingTask.title = taskEditTitle.value.trim();
+      currentEditingTask.phase = taskEditPhase.value.trim() || "Unassigned";
+      currentEditingTask.due = taskEditDue.value.trim();
+      currentEditingTask.assigneeId = taskEditAssignee.value || null;
+      currentEditingTask.status = taskEditStatus.value;
+      
+      // Re-render views
+      renderEmpTasks(currentEditingProject);
+      renderEmpTracker(currentEditingProject);
+      renderClientProgress(currentEditingProject);
+      renderTeamTasks();
+      renderDashboard();
+      
+      // Close modal
+      closeTaskEditModal();
+      
+      // Persist to backend (optional)
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(currentEditingProject.id)}/tasks`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tasks: currentEditingProject.tasks }),
+        });
+        if (!res.ok) {
+          console.error('Failed to save task edit');
+        }
+      } catch (err) {
+        console.error('Error saving task edit', err);
+      }
+    });
+  }
+
+  if (taskEditCancel) {
+    taskEditCancel.addEventListener("click", () => {
+      closeTaskEditModal();
+    });
+  }
+
+  if (taskEditModal) {
+    const backdrop = taskEditModal.querySelector('.modal-backdrop');
+    if (backdrop) {
+      backdrop.addEventListener("click", () => {
+        closeTaskEditModal();
+      });
+    }
+  }
 });
 
 // ===========================
