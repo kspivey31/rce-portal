@@ -56,7 +56,7 @@ const btnLogout = document.getElementById("btn-logout");
 
 async function checkAuthAndInit() {
   try {
-    const res = await fetch("/api/me");
+    const res = await fetch("/api/me", { credentials: "include" });
     const data = await res.json();
     if (!data.user) {
       // not logged in
@@ -74,7 +74,9 @@ async function checkAuthAndInit() {
 }
 
 async function loadBootstrap() {
-  const res = await fetch("/api/bootstrap");
+  ensureEmpProjectDomRefs();
+
+  const res = await fetch("/api/bootstrap", { credentials: "include" });
   if (!res.ok) {
     console.error("Failed to load bootstrap");
     return;
@@ -118,6 +120,7 @@ loginForm.addEventListener("submit", async (e) => {
   try {
     const res = await fetch("/api/login", {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         email: loginEmail.value.trim(),
@@ -140,7 +143,7 @@ loginForm.addEventListener("submit", async (e) => {
 
 btnLogout.addEventListener("click", async () => {
   try {
-    await fetch("/api/logout", { method: "POST" });
+    await fetch("/api/logout", { method: "POST", credentials: "include" });
   } catch (err) {
     console.error(err);
   }
@@ -280,10 +283,22 @@ btnSubcontractor.addEventListener("click", () => {
   showView("subcontractor");
 });
 
-if (empProjectStatusFilter) {
-  empProjectStatusFilter.addEventListener("change", () => {
-    renderEmployeeProjects();
-  });
+function ensureEmpProjectDomRefs() {
+  if (!empProjectListEl) {
+    empProjectListEl = document.getElementById("emp-project-list");
+  }
+  if (!empProjectCountEl) {
+    empProjectCountEl = document.getElementById("emp-project-count");
+  }
+  if (!empProjectStatusFilter) {
+    empProjectStatusFilter = document.getElementById("emp-project-status-filter");
+    if (empProjectStatusFilter && !empProjectStatusFilter.dataset.bound) {
+      empProjectStatusFilter.addEventListener("change", () => {
+        renderEmployeeProjects();
+      });
+      empProjectStatusFilter.dataset.bound = "true";
+    }
+  }
 }
 
 function applyRoleVisibility() {
@@ -325,9 +340,9 @@ function applyRoleVisibility() {
 // ===========================
 // EMPLOYEE VIEW LOGIC
 // ===========================
-const empProjectListEl = document.getElementById("emp-project-list");
-const empProjectCountEl = document.getElementById("emp-project-count");
-const empProjectStatusFilter = document.getElementById("emp-project-status-filter");
+let empProjectListEl;
+let empProjectCountEl;
+let empProjectStatusFilter;
 const empDetailTitle = document.getElementById("emp-detail-title");
 const empDetailSubtitle = document.getElementById("emp-detail-subtitle");
 const empDetailBadge = document.getElementById("emp-detail-badge");
@@ -356,6 +371,8 @@ let activeEmpProjectId = null;
 let projectDocuments = {}; // Track documents per project: { projectId: { sections: { sectionId: { name, documents: [] } } } }
 
 function renderEmployeeProjects() {
+  ensureEmpProjectDomRefs();
+
   empProjectListEl.innerHTML = "";
   
   // Get filter value (safely handle null element)
