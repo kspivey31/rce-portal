@@ -133,7 +133,15 @@
           <section class="project-list">
             <div class="project-list-header">
               <h2>Your Team's Active Projects</h2>
-              <small id="emp-project-count"></small>
+              <div style="display:flex;align-items:center;gap:12px;">
+                <select id="emp-project-status-filter" style="padding:6px 8px;font-size:0.85rem;">
+                  <option value="">All Statuses</option>
+                  <option value="active">Active</option>
+                  <option value="completed">Completed</option>
+                  <option value="on-hold">On Hold</option>
+                </select>
+                <small id="emp-project-count"></small>
+              </div>
             </div>
             <div class="project-items" id="emp-project-list"></div>
           </section>

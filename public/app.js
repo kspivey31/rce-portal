@@ -280,6 +280,10 @@ btnSubcontractor.addEventListener("click", () => {
   showView("subcontractor");
 });
 
+empProjectStatusFilter.addEventListener("change", () => {
+  renderEmployeeProjects();
+});
+
 function applyRoleVisibility() {
   const role = currentUserRole;
   if (!role || !currentUser) return;
@@ -321,6 +325,7 @@ function applyRoleVisibility() {
 // ===========================
 const empProjectListEl = document.getElementById("emp-project-list");
 const empProjectCountEl = document.getElementById("emp-project-count");
+const empProjectStatusFilter = document.getElementById("emp-project-status-filter");
 const empDetailTitle = document.getElementById("emp-detail-title");
 const empDetailSubtitle = document.getElementById("emp-detail-subtitle");
 const empDetailBadge = document.getElementById("emp-detail-badge");
@@ -350,8 +355,18 @@ let projectDocuments = {}; // Track documents per project: { projectId: { sectio
 
 function renderEmployeeProjects() {
   empProjectListEl.innerHTML = "";
-  empProjectCountEl.textContent = `${projects.length} active project(s)`;
-  projects.forEach((project) => {
+  
+  // Get filter value
+  const statusFilter = empProjectStatusFilter.value;
+  
+  // Filter projects based on status
+  const filteredProjects = statusFilter 
+    ? projects.filter(p => p.status === statusFilter)
+    : projects;
+  
+  empProjectCountEl.textContent = `${filteredProjects.length} project(s)`;
+  
+  filteredProjects.forEach((project) => {
     const totalBudget = (project.billing?.phases || []).reduce(
       (sum, p) => sum + p.budget,
       0
@@ -364,6 +379,7 @@ function renderEmployeeProjects() {
     const item = document.createElement("div");
     item.className = "project-item";
     item.dataset.projectId = project.id;
+    item.dataset.projectStatus = project.status || "active";
     item.innerHTML = `
       <div class="project-main">
         <div class="project-title">${project.id} – ${project.name}</div>
@@ -371,6 +387,14 @@ function renderEmployeeProjects() {
           PM: ${project.pmName || ""} ${
       project.clientName ? "• Client: " + project.clientName : ""
     }
+        </div>
+        <div style="margin-top:8px;">
+          <label style="font-size:0.8rem;">Status:</label>
+          <select class="project-status-select" data-project-id="${project.id}" style="padding:4px 6px;font-size:0.8rem;">
+            <option value="active" ${project.status === 'active' ? 'selected' : ''}>Active</option>
+            <option value="completed" ${project.status === 'completed' ? 'selected' : ''}>Completed</option>
+            <option value="on-hold" ${project.status === 'on-hold' ? 'selected' : ''}>On Hold</option>
+          </select>
         </div>
       </div>
       <div class="project-metric">
@@ -380,8 +404,24 @@ function renderEmployeeProjects() {
     )}</span>
       </div>
     `;
-    item.addEventListener("click", () => selectEmpProject(project.id));
+    item.addEventListener("click", (e) => {
+      // Don't navigate if clicking on the status dropdown
+      if (e.target.closest(".project-status-select")) return;
+      selectEmpProject(project.id);
+    });
     empProjectListEl.appendChild(item);
+  });
+  
+  // Hook up status change handlers
+  empProjectListEl.querySelectorAll(".project-status-select").forEach((select) => {
+    select.addEventListener("change", (e) => {
+      const projectId = select.dataset.projectId;
+      const project = projects.find(p => p.id === projectId);
+      if (project) {
+        project.status = e.target.value;
+        renderEmployeeProjects();
+      }
+    });
   });
 }
 
@@ -975,6 +1015,12 @@ card.addEventListener("click", (e) => {
   });
 
   // Add controls for creating new task and phase
+  // Remove any existing board controls to prevent duplicates
+  const existingControls = empTasksBoard.parentElement.querySelector("div[style*='margin-top:12px']");
+  if (existingControls) {
+    existingControls.remove();
+  }
+
   const boardControls = document.createElement("div");
   boardControls.style.cssText = "margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;";
   boardControls.innerHTML = `
