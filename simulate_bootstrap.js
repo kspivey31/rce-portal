@@ -13,23 +13,148 @@ function makeBootstrapResponse(role) {
   const base = {
     role,
     employees: [
-      { id: 'e1', name: 'Alice Project' },
-      { id: 'e2', name: 'Bob Builder' },
+      { id: 'e1', name: 'Sarah Johnson' },
+      { id: 'e2', name: 'Mike Chen' },
+      { id: 'e3', name: 'Emily Rodriguez' },
+      { id: 'e4', name: 'David Kim' },
     ],
-    clients: [{ id: 'c1', name: 'ACME Corp' }],
+    clients: [
+      { id: 'c1', name: 'ACME Corp' },
+      { id: 'c2', name: 'TechStart Inc' },
+    ],
     subcontractors: [{ id: 's1', name: 'SubCo' }],
     projects: [
       {
         id: 'P-100',
-        name: 'Website Redesign',
+        title: 'Website Redesign',
         clientId: 'c1',
         clientName: 'ACME Corp',
         pmName: 'Pat Manager',
-        startDate: '2025-08-01',
+        status: 'active',
+        startDate: '2025-12-01',
+        endDate: '2026-02-28',
         billing: { contractTotal: 50000, phases: [{ name: 'Discovery', budget: 10000, usedDollars: 2000 }] },
         retainers: [{ label: 'Initial', amount: 5000, paid: false }],
+        phases: [
+          { 
+            title: 'Discovery & Planning', 
+            progressStatus: 'started', 
+            tasksComplete: 2, 
+            totalTasks: 5,
+            startDate: '2025-12-01',
+            endDate: '2025-12-20'
+          },
+          { 
+            title: 'Design Phase', 
+            progressStatus: 'pending', 
+            tasksComplete: 0, 
+            totalTasks: 8,
+            startDate: '2025-12-21',
+            endDate: '2026-01-15'
+          },
+          { 
+            title: 'Development', 
+            progressStatus: 'pending', 
+            tasksComplete: 0, 
+            totalTasks: 12,
+            startDate: '2026-01-16',
+            endDate: '2026-02-28'
+          },
+        ],
         tasks: [
-          { id: 1, title: 'Kickoff', phase: 'Discovery', status: 'started', comments: [] },
+          { id: 1, title: 'Client Kickoff Meeting', phase: 'Discovery & Planning', status: 'complete', assigneeId: 'e1', hours: 4, comments: [] },
+          { id: 2, title: 'Requirements Gathering', phase: 'Discovery & Planning', status: 'started', assigneeId: 'e1', hours: 12, comments: [] },
+          { id: 3, title: 'Technical Architecture', phase: 'Discovery & Planning', status: 'started', assigneeId: 'e2', hours: 16, comments: [] },
+          { id: 4, title: 'Wireframe Homepage', phase: 'Design Phase', status: 'pending', assigneeId: 'e3', hours: 8, comments: [] },
+          { id: 5, title: 'UI Component Library', phase: 'Design Phase', status: 'pending', assigneeId: 'e3', hours: 20, comments: [] },
+        ],
+        chats: { client: [], subcontractor: [] }
+      },
+      {
+        id: 'P-101',
+        title: 'Mobile App Development',
+        clientId: 'c2',
+        clientName: 'TechStart Inc',
+        pmName: 'Alex Manager',
+        status: 'active',
+        startDate: '2025-11-15',
+        endDate: '2026-03-30',
+        billing: { contractTotal: 80000, phases: [] },
+        retainers: [],
+        phases: [
+          { 
+            title: 'MVP Development', 
+            progressStatus: 'started', 
+            tasksComplete: 5, 
+            totalTasks: 10,
+            startDate: '2025-11-15',
+            endDate: '2026-01-30'
+          },
+          { 
+            title: 'Testing & QA', 
+            progressStatus: 'pending', 
+            tasksComplete: 0, 
+            totalTasks: 6,
+            startDate: '2026-02-01',
+            endDate: '2026-02-28'
+          },
+          { 
+            title: 'Launch & Support', 
+            progressStatus: 'pending', 
+            tasksComplete: 0, 
+            totalTasks: 4,
+            startDate: '2026-03-01',
+            endDate: '2026-03-30'
+          },
+        ],
+        tasks: [
+          { id: 6, title: 'API Integration', phase: 'MVP Development', status: 'started', assigneeId: 'e2', hours: 24, comments: [] },
+          { id: 7, title: 'User Authentication', phase: 'MVP Development', status: 'started', assigneeId: 'e4', hours: 16, comments: [] },
+          { id: 8, title: 'Dashboard UI', phase: 'MVP Development', status: 'started', assigneeId: 'e3', hours: 20, comments: [] },
+          { id: 9, title: 'Push Notifications', phase: 'MVP Development', status: 'pending', assigneeId: 'e4', hours: 12, comments: [] },
+        ],
+        chats: { client: [], subcontractor: [] }
+      },
+      {
+        id: 'P-102',
+        title: 'E-commerce Platform',
+        clientId: 'c1',
+        clientName: 'ACME Corp',
+        pmName: 'Pat Manager',
+        status: 'active',
+        startDate: '2025-12-15',
+        endDate: '2026-04-15',
+        billing: { contractTotal: 120000, phases: [] },
+        retainers: [],
+        phases: [
+          { 
+            title: 'Platform Setup', 
+            progressStatus: 'pending', 
+            tasksComplete: 0, 
+            totalTasks: 8,
+            startDate: '2025-12-15',
+            endDate: '2026-01-15'
+          },
+          { 
+            title: 'Feature Development', 
+            progressStatus: 'pending', 
+            tasksComplete: 0, 
+            totalTasks: 15,
+            startDate: '2026-01-16',
+            endDate: '2026-03-31'
+          },
+          { 
+            title: 'Go-Live', 
+            progressStatus: 'pending', 
+            tasksComplete: 0, 
+            totalTasks: 5,
+            startDate: '2026-04-01',
+            endDate: '2026-04-15'
+          },
+        ],
+        tasks: [
+          { id: 10, title: 'Database Design', phase: 'Platform Setup', status: 'pending', assigneeId: 'e2', hours: 16, comments: [] },
+          { id: 11, title: 'Payment Gateway Setup', phase: 'Platform Setup', status: 'pending', assigneeId: 'e4', hours: 20, comments: [] },
         ],
         chats: { client: [], subcontractor: [] }
       }

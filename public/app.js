@@ -71,10 +71,34 @@ function updateUnreadBadges() {
   
   if (subTab) {
     const totalUnread = Object.values(unreadMessages.subcontractor).reduce((sum, count) => sum + count, 0);
-    if (totalUnread > 0) {
-      subTab.innerHTML = `Subcontractor Comms <span style="background:#f44336;color:white;border-radius:10px;padding:2px 6px;font-size:0.7rem;margin-left:4px;">${totalUnread}</span>`;
+    
+    // Check for acknowledged requests if employee
+    if (currentUserRole === 'employee' && activeEmpProjectId) {
+      fetch(`/api/projects/${activeEmpProjectId}/acknowledged-requests`)
+        .then(res => res.json())
+        .then(data => {
+          const acknowledgedCount = (data.requests || []).length;
+          const totalNotifications = totalUnread + acknowledgedCount;
+          
+          if (totalNotifications > 0) {
+            subTab.innerHTML = `Subcontractor Comms <span style="background:#f44336;color:white;border-radius:10px;padding:2px 6px;font-size:0.7rem;margin-left:4px;">${totalNotifications}</span>`;
+          } else {
+            subTab.textContent = 'Subcontractor Comms';
+          }
+        })
+        .catch(() => {
+          if (totalUnread > 0) {
+            subTab.innerHTML = `Subcontractor Comms <span style="background:#f44336;color:white;border-radius:10px;padding:2px 6px;font-size:0.7rem;margin-left:4px;">${totalUnread}</span>`;
+          } else {
+            subTab.textContent = 'Subcontractor Comms';
+          }
+        });
     } else {
-      subTab.textContent = 'Subcontractor Comms';
+      if (totalUnread > 0) {
+        subTab.innerHTML = `Subcontractor Comms <span style="background:#f44336;color:white;border-radius:10px;padding:2px 6px;font-size:0.7rem;margin-left:4px;">${totalUnread}</span>`;
+      } else {
+        subTab.textContent = 'Subcontractor Comms';
+      }
     }
   }
   
@@ -154,7 +178,7 @@ function getPhasePercentClass(percent) {
 const loginScreen = document.getElementById("login-screen");
 const portalShell = document.getElementById("portal-shell");
 const loginForm = document.getElementById("login-form");
-const loginEmail = document.getElementById("login-email");
+const loginUsername = document.getElementById("login-username");
 const loginPassword = document.getElementById("login-password");
 const loginError = document.getElementById("login-error");
 const loggedInAs = document.getElementById("logged-in-as");
@@ -163,15 +187,16 @@ const btnLogout = document.getElementById("btn-logout");
 
 async function checkAuthAndInit() {
   try {
-    const res = await fetch("/api/me", { credentials: "include" });
+    const res = await fetch("/api/session", { credentials: "include" });
     const data = await res.json();
-    if (!data.user) {
+    if (!data.authenticated) {
       // not logged in
       loginScreen.style.display = "block";
       portalShell.style.display = "none";
       return;
     }
     currentUser = data.user;
+    currentUserRole = data.user.role;
     await loadBootstrap();
     
     // Request notification permission
@@ -220,9 +245,11 @@ async function loadBootstrap() {
     showView("client");
     // Show welcome page on login, user can click to navigate
   } else if (currentUserRole === "subcontractor") {
-    initSubSelect();
-    renderSubDeliverables();
+    renderSubProjects();
     showView("subcontractor");
+  } else if (currentUserRole === "admin") {
+    initAdminView();
+    showView("admin");
   }
 }
 
@@ -235,21 +262,29 @@ loginForm.addEventListener("submit", async (e) => {
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        email: loginEmail.value.trim(),
+        username: loginUsername.value.trim(),
         password: loginPassword.value.trim(),
       }),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      loginError.textContent = err.error || "Login failed";
+    
+    const data = await res.json();
+    
+    if (!data.success) {
+      loginError.textContent = data.message || "Login failed";
       return;
     }
-    loginEmail.value = "";
+    
+    loginUsername.value = "";
     loginPassword.value = "";
-    await checkAuthAndInit();
+    
+    // Set current user and role from response
+    currentUser = data.user;
+    currentUserRole = data.user.role;
+    
+    await loadBootstrap();
   } catch (err) {
     console.error(err);
-    loginError.textContent = "Login error. Please try again.";
+    loginError.textContent = "An error occurred. Please try again.";
   }
 });
 
@@ -334,6 +369,8 @@ const employeeViewEl = document.getElementById("employee-view");
 const clientViewEl = document.getElementById("client-view");
 const subcontractorViewEl = document.getElementById("subcontractor-view");
 const teamTasksViewEl = document.getElementById("team-tasks-view");
+const capacityViewEl = document.getElementById("capacity-view");
+const adminViewEl = document.getElementById("admin-view");
 
 const btnDashboard = document.getElementById("btn-dashboard");
 const btnProposals = document.getElementById("btn-proposals");
@@ -341,11 +378,12 @@ const btnEmployee = document.getElementById("btn-employee");
 const btnTeamTasks = document.getElementById("btn-team-tasks");
 const btnClient = document.getElementById("btn-client");
 const btnSubcontractor = document.getElementById("btn-subcontractor");
+const btnCapacity = document.getElementById("btn-capacity");
 
 // Make sure only ONE header button is highlighted at a time
 function setActiveViewButton(view) {
   // Remove highlight from ALL buttons first
-  [btnDashboard, btnProposals, btnEmployee, btnTeamTasks, btnClient, btnSubcontractor].forEach((btn) => {
+  [btnDashboard, btnProposals, btnEmployee, btnTeamTasks, btnClient, btnSubcontractor, btnCapacity].forEach((btn) => {
     if (btn) btn.classList.remove("view-active", "active");
   });
 
@@ -358,6 +396,8 @@ function setActiveViewButton(view) {
     btnEmployee.classList.add("view-active", "active");
   } else if (view === "team-tasks" && btnTeamTasks) {
     btnTeamTasks.classList.add("view-active", "active");
+  } else if (view === "capacity" && btnCapacity) {
+    btnCapacity.classList.add("view-active", "active");
   } else if (view === "client" && btnClient) {
     btnClient.classList.add("view-active", "active");
   } else if (view === "subcontractor" && btnSubcontractor) {
@@ -367,7 +407,7 @@ function setActiveViewButton(view) {
 
 function showView(view) {
   // Switch which big panel is visible
-  [dashboardViewEl, proposalsViewEl, employeeViewEl, teamTasksViewEl, clientViewEl, subcontractorViewEl].forEach((v) => {
+  [dashboardViewEl, proposalsViewEl, employeeViewEl, teamTasksViewEl, capacityViewEl, clientViewEl, subcontractorViewEl, adminViewEl].forEach((v) => {
     if (v) v.classList.remove("active");
   });
 
@@ -382,6 +422,9 @@ function showView(view) {
   } else if (view === "team-tasks" && teamTasksViewEl) {
     teamTasksViewEl.classList.add("active");
     renderTeamTasks();
+  } else if (view === "capacity" && capacityViewEl) {
+    capacityViewEl.classList.add("active");
+    renderCapacityTracking();
   } else if (view === "client" && clientViewEl) {
     clientViewEl.classList.add("active");
     // If viewing as employee, auto-select first client's projects
@@ -391,11 +434,9 @@ function showView(view) {
     renderClientProjectList();
   } else if (view === "subcontractor" && subcontractorViewEl) {
     subcontractorViewEl.classList.add("active");
-    // If viewing as employee, auto-select first subcontractor
-    if (currentUserRole === "employee" && !activeSubId && subcontractors.length > 0) {
-      activeSubId = subcontractors[0].id;
-    }
-    renderSubDeliverables();
+    renderSubProjects();
+  } else if (view === "admin" && adminViewEl) {
+    adminViewEl.classList.add("active");
   }
 
   // Keep header buttons in sync
@@ -448,6 +489,10 @@ btnEmployee.addEventListener("click", () => {
 btnTeamTasks.addEventListener("click", () => {
   if (currentUserRole !== "employee") return;
   showView("team-tasks");
+});
+btnCapacity.addEventListener("click", () => {
+  if (currentUserRole !== "employee") return;
+  showView("capacity");
 });
 btnClient.addEventListener("click", () => {
   if (currentUserRole !== "client") return;
@@ -503,6 +548,7 @@ function applyRoleVisibility() {
     btnProposals.style.display = "inline-flex";
     btnEmployee.style.display = "inline-flex";
     btnTeamTasks.style.display = "inline-flex";
+    btnCapacity.style.display = "inline-flex";
     btnClient.style.display = "none";
     btnSubcontractor.style.display = "none";
     portalSubtitle.textContent = "Employee Workbench – Internal View";
@@ -511,6 +557,7 @@ function applyRoleVisibility() {
     btnProposals.style.display = "none";
     btnEmployee.style.display = "none";
     btnTeamTasks.style.display = "none";
+    btnCapacity.style.display = "none";
     btnClient.style.display = "inline-flex";
     btnSubcontractor.style.display = "none";
     portalSubtitle.textContent =
@@ -520,10 +567,21 @@ function applyRoleVisibility() {
     btnProposals.style.display = "none";
     btnEmployee.style.display = "none";
     btnTeamTasks.style.display = "none";
+    btnCapacity.style.display = "none";
     btnClient.style.display = "none";
     btnSubcontractor.style.display = "inline-flex";
     portalSubtitle.textContent =
       "Subcontractor Portal – View your deliverables and communicate with RCE.";
+  } else if (role === "admin") {
+    btnDashboard.style.display = "none";
+    btnProposals.style.display = "none";
+    btnEmployee.style.display = "none";
+    btnTeamTasks.style.display = "none";
+    btnCapacity.style.display = "none";
+    btnClient.style.display = "none";
+    btnSubcontractor.style.display = "none";
+    portalSubtitle.textContent =
+      "Administrator – User Management";
   }
 }
 
@@ -546,7 +604,7 @@ const empTasksBoardWrapper = document.getElementById("emp-tasks-board-wrapper");
 const empTasksBoard = document.getElementById("emp-tasks-board");
 const empTrackerEmpty = document.getElementById("emp-tracker-empty");
 const empTrackerContent = document.getElementById("emp-tracker-content");
-const empPhaseBubbles = document.getElementById("emp-phase-bubbles");
+const empPhaseTrackerBody = document.getElementById("emp-phase-tracker-body");
 const empSubChat = document.getElementById("emp-sub-chat");
 const empSubInput = document.getElementById("emp-sub-input");
 const empSubSend = document.getElementById("emp-sub-send");
@@ -661,6 +719,141 @@ function renderEmployeeProjects() {
     });
   });
 }
+
+// Add Project functionality
+function showAddProjectModal() {
+  const modalOverlay = document.createElement('div');
+  modalOverlay.className = 'modal-overlay';
+  modalOverlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:10000;';
+  
+  const modalBox = document.createElement('div');
+  modalBox.style.cssText = 'background:white;padding:24px;border-radius:8px;max-width:500px;width:90%;max-height:90vh;overflow-y:auto;';
+  
+  modalBox.innerHTML = `
+    <h2 style="margin-top:0;">Add New Project</h2>
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Project ID</label>
+        <input type="text" id="new-project-id" placeholder="e.g., PRJ-2024-001" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Project Name</label>
+        <input type="text" id="new-project-name" placeholder="e.g., Website Redesign" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Client Name</label>
+        <input type="text" id="new-project-client" placeholder="e.g., Acme Corp" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Client ID</label>
+        <input type="text" id="new-project-client-id" placeholder="e.g., acme-corp" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Project Manager</label>
+        <input type="text" id="new-project-pm" placeholder="e.g., Brian Hunt" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Start Date</label>
+        <input type="date" id="new-project-start-date" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Status</label>
+        <select id="new-project-status" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;">
+          <option value="active">Active</option>
+          <option value="on-hold">On Hold</option>
+          <option value="completed">Completed</option>
+        </select>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:16px;">
+        <button id="modal-add-project" style="flex:1;padding:10px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;font-weight:500;">Add Project</button>
+        <button id="modal-cancel-project" style="flex:1;padding:10px;background:#ccc;color:#333;border:none;border-radius:4px;cursor:pointer;font-weight:500;">Cancel</button>
+      </div>
+    </div>
+  `;
+  
+  modalOverlay.appendChild(modalBox);
+  document.body.appendChild(modalOverlay);
+  
+  const projectIdInput = modalBox.querySelector('#new-project-id');
+  const projectNameInput = modalBox.querySelector('#new-project-name');
+  const clientInput = modalBox.querySelector('#new-project-client');
+  const clientIdInput = modalBox.querySelector('#new-project-client-id');
+  const pmInput = modalBox.querySelector('#new-project-pm');
+  const startDateInput = modalBox.querySelector('#new-project-start-date');
+  const statusSelect = modalBox.querySelector('#new-project-status');
+  const addBtn = modalBox.querySelector('#modal-add-project');
+  const cancelBtn = modalBox.querySelector('#modal-cancel-project');
+  
+  // Set default start date to today
+  startDateInput.value = new Date().toISOString().split('T')[0];
+  
+  const cleanup = () => {
+    modalOverlay.remove();
+  };
+  
+  addBtn.addEventListener('click', () => {
+    const projectId = projectIdInput.value.trim();
+    const projectName = projectNameInput.value.trim();
+    const clientName = clientInput.value.trim();
+    const clientId = clientIdInput.value.trim();
+    const pmName = pmInput.value.trim();
+    const startDate = startDateInput.value;
+    const status = statusSelect.value;
+    
+    if (!projectId) {
+      alert('Please enter a Project ID');
+      return;
+    }
+    if (!projectName) {
+      alert('Please enter a Project Name');
+      return;
+    }
+    
+    // Check if project ID already exists
+    if (projects.find(p => p.id === projectId)) {
+      alert('A project with this ID already exists');
+      return;
+    }
+    
+    // Create new project
+    const newProject = {
+      id: projectId,
+      name: projectName,
+      clientName: clientName || 'N/A',
+      clientId: clientId || projectId.toLowerCase(),
+      pmName: pmName || 'Unassigned',
+      startDate: startDate,
+      status: status,
+      billing: {
+        phases: []
+      },
+      tasks: [],
+      documents: {
+        sections: []
+      }
+    };
+    
+    projects.push(newProject);
+    renderEmployeeProjects();
+    cleanup();
+    
+    // Auto-select the new project
+    selectEmpProject(projectId);
+  });
+  
+  cancelBtn.addEventListener('click', cleanup);
+  modalOverlay.addEventListener('click', (e) => {
+    if (e.target === modalOverlay) cleanup();
+  });
+}
+
+// Hook up Add Project button
+document.addEventListener('DOMContentLoaded', () => {
+  const addProjectBtn = document.getElementById('emp-add-project-btn');
+  if (addProjectBtn) {
+    addProjectBtn.addEventListener('click', showAddProjectModal);
+  }
+});
 
 function renderProposals() {
   const proposalsListEl = document.getElementById('proposals-list');
@@ -1282,6 +1475,13 @@ function selectEmpProject(projectId) {
       <input type="text" class="emp-editable-field" data-field="clientName" value="${project.clientName || ""}" />
     </div>
     <div class="info-field">
+      <label>Client ID (Assign Project)</label>
+      <select class="emp-editable-field" data-field="clientId" style="padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+        <option value="">-- Select Client --</option>
+        ${clients.map(c => `<option value="${c.id}" ${project.clientId === c.id ? 'selected' : ''}>${c.name} (${c.id})</option>`).join('')}
+      </select>
+    </div>
+    <div class="info-field">
       <label>Client Contact</label>
       <input type="text" class="emp-editable-field" data-field="clientContact" value="${project.clientContact || ""}" />
     </div>
@@ -1301,13 +1501,58 @@ function selectEmpProject(projectId) {
     </div>
   `;
 
-  // Hook up editable field handlers
-  empInfoGrid.querySelectorAll('.emp-editable-field').forEach((inputEl) => {
-    inputEl.addEventListener('blur', async () => {
+  // Add Save button
+  const saveButtonContainer = document.createElement('div');
+  saveButtonContainer.style.cssText = 'margin-top:16px;padding-top:16px;border-top:1px solid var(--border);';
+  saveButtonContainer.innerHTML = `
+    <button id="emp-save-project-info-btn" style="padding:10px 24px;background:var(--primary);color:white;border:none;border-radius:6px;font-weight:600;cursor:pointer;font-size:0.95rem;">
+      💾 Save All Changes
+    </button>
+    <span id="emp-save-status" style="margin-left:12px;font-size:0.9rem;color:var(--text-muted);"></span>
+  `;
+  empInfoGrid.appendChild(saveButtonContainer);
+
+  // Hook up save button
+  const saveBtn = document.getElementById('emp-save-project-info-btn');
+  const saveStatus = document.getElementById('emp-save-status');
+  
+  saveBtn.addEventListener('click', async () => {
+    saveBtn.disabled = true;
+    saveBtn.textContent = '⏳ Saving...';
+    saveStatus.textContent = '';
+    
+    const updates = [];
+    
+    empInfoGrid.querySelectorAll('.emp-editable-field').forEach((inputEl) => {
       const field = inputEl.dataset.field;
       let newValue = inputEl.value.trim();
       let saveField = field;
       let oldValue = project[field];
+
+      // Special handling for clientId dropdown
+      if (field === 'clientId') {
+        if (newValue !== oldValue && newValue) {
+          // Also update clientName to match
+          const matchingClient = clients.find(c => c.id === newValue);
+          if (matchingClient) {
+            updates.push({ field: 'clientId', value: newValue });
+            project.clientId = newValue;
+            project.clientName = matchingClient.name;
+          }
+        }
+        return;
+      }
+
+      // Special handling for clientName: also update clientId
+      if (field === 'clientName') {
+        const matchingClient = clients.find(c => c.name.toLowerCase() === newValue.toLowerCase());
+        if (matchingClient && matchingClient.id !== project.clientId) {
+          updates.push({ field: 'clientId', value: matchingClient.id });
+          project.clientName = matchingClient.name;
+          project.clientId = matchingClient.id;
+        }
+        return;
+      }
 
       // Special handling for teamDisplay: convert comma-separated names to IDs
       if (field === 'teamDisplay') {
@@ -1321,46 +1566,63 @@ function selectEmpProject(projectId) {
           })
           .filter(Boolean);
         oldValue = project.team || [];
-        if (JSON.stringify(newIds) === JSON.stringify(oldValue)) return;
-        saveField = 'team';
-        newValue = newIds;
-      } else {
-        if (newValue === oldValue) return;
+        if (JSON.stringify(newIds) !== JSON.stringify(oldValue)) {
+          updates.push({ field: 'team', value: newIds });
+          project.team = newIds;
+        }
+        return;
       }
 
-      // Optimistic update
-      project[saveField] = newValue;
-      if (field === 'teamDisplay') {
-        inputEl.value = (project.team || [])
-          .map((id) => getEmployeeNameById(id))
-          .join(", ");
+      // For all other fields
+      if (newValue !== oldValue && newValue !== '') {
+        updates.push({ field: saveField, value: newValue });
+        project[saveField] = newValue;
       }
+    });
 
-      // Persist to backend
-      try {
+    // Save all updates to backend
+    if (updates.length === 0) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = '💾 Save All Changes';
+      saveStatus.textContent = 'No changes to save';
+      saveStatus.style.color = 'var(--text-muted)';
+      return;
+    }
+
+    try {
+      let savedCount = 0;
+      for (const update of updates) {
         const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}/update-field`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ field: saveField, value: newValue }),
+          body: JSON.stringify({ field: update.field, value: update.value }),
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
           throw new Error(err.error || 'Save failed');
         }
-        console.log(`Saved ${saveField}: ${newValue}`);
-      } catch (err) {
-        console.error(`Failed to save ${field}`, err);
-        project[saveField] = oldValue;
-        if (field === 'teamDisplay') {
-          inputEl.value = (project.team || [])
-            .map((id) => getEmployeeNameById(id))
-            .join(", ");
-        } else {
-          inputEl.value = oldValue;
-        }
-        alert(`Failed to save changes to ${field}. Reverted.`);
+        savedCount++;
       }
-    });
+      
+      saveBtn.disabled = false;
+      saveBtn.textContent = '✓ Saved!';
+      saveStatus.textContent = `${savedCount} field${savedCount > 1 ? 's' : ''} saved successfully`;
+      saveStatus.style.color = '#4CAF50';
+      
+      setTimeout(() => {
+        saveBtn.textContent = '💾 Save All Changes';
+        saveStatus.textContent = '';
+      }, 3000);
+      
+      renderEmpProjectInfo(project); // Refresh to show updated values
+    } catch (err) {
+      console.error('Failed to save changes', err);
+      saveBtn.disabled = false;
+      saveBtn.textContent = '💾 Save All Changes';
+      saveStatus.textContent = '❌ Save failed';
+      saveStatus.style.color = '#f44336';
+      alert('Failed to save some changes. Please try again.');
+    }
   });
 
   renderEmpBilling(project);
@@ -1820,13 +2082,13 @@ function renderEmpTracker(project) {
   if (!tasks.length) {
     empTrackerEmpty.style.display = "block";
     empTrackerContent.style.display = "none";
-    empPhaseBubbles.innerHTML = "";
+    empPhaseTrackerBody.innerHTML = "";
     return;
   }
 
   empTrackerEmpty.style.display = "none";
   empTrackerContent.style.display = "block";
-  empPhaseBubbles.innerHTML = "";
+  empPhaseTrackerBody.innerHTML = "";
 
   const phases = {};
   tasks.forEach((task) => {
@@ -1848,71 +2110,81 @@ function renderEmpTracker(project) {
       statusClass = "warn";
       label = "In Progress";
     }
-    const bubble = document.createElement("div");
-    bubble.className = "phase-bubble";
-    bubble.innerHTML = `
-      <span style="font-weight:600;">${phaseName}</span>
-      <span class="status-pill ${statusClass}">
-        <span class="bubble"></span>
-        ${label}
-      </span>
-      <span style="font-size:0.7rem;color:var(--text-muted);">
-        ${stats.complete}/${stats.total} tasks complete
-      </span>
+    
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td style="font-weight:600;">${phaseName}</td>
+      <td>
+        <span class="status-pill ${statusClass}">
+          <span class="bubble"></span>
+          ${label}
+        </span>
+      </td>
+      <td style="text-align:center;">${stats.complete} / ${stats.total}</td>
     `;
-    empPhaseBubbles.appendChild(bubble);
+    empPhaseTrackerBody.appendChild(row);
   });
 }
 
 function renderEmpComms(project) {
   const projId = project.id;
 
-  if (!localChats.employee.subcontractor[projId]) {
-    localChats.employee.subcontractor[projId] = [
-      ...(project.chats?.subcontractor || []),
-    ];
-  }
-  if (!localChats.employee.client[projId]) {
-    localChats.employee.client[projId] = [...(project.chats?.client || [])];
-  }
-
-  // Clear unread counts when viewing this project's comms
-  if (unreadMessages.subcontractor[projId]) {
-    unreadMessages.subcontractor[projId] = 0;
-    updateUnreadBadges();
-  }
-  if (unreadMessages.client[projId]) {
-    unreadMessages.client[projId] = 0;
-    updateUnreadBadges();
-  }
-
-  const subMessages = localChats.employee.subcontractor[projId];
-  empSubChat.innerHTML = subMessages.length
-    ? subMessages
-        .map(
-          (m) => `
-      <div class="chat-message">
-        <div><strong>${m.from}</strong>: ${m.text}</div>
-        <div class="chat-meta">${m.timestamp}</div>
-      </div>
-    `
-        )
-        .join("")
-    : `<div class="empty-state">No subcontractor communications yet.</div>`;
-
-  const clientMessages = localChats.employee.client[projId];
-  empClientChat.innerHTML = clientMessages.length
-    ? clientMessages
-        .map(
-          (m) => `
-      <div class="chat-message">
-        <div><strong>${m.from}</strong>: ${m.text}</div>
-        <div class="chat-meta">${m.timestamp}</div>
-      </div>
-    `
-        )
-        .join("")
-    : `<div class="empty-state">No client communications yet.</div>`;
+  // Fetch messages from API
+  fetch(`/api/projects/${projId}/messages`)
+    .then(res => res.json())
+    .then(data => {
+      const messages = data.messages || [];
+      
+      // Clear unread counts when viewing this project's comms
+      if (unreadMessages.subcontractor[projId]) {
+        unreadMessages.subcontractor[projId] = 0;
+        updateUnreadBadges();
+      }
+      if (unreadMessages.client[projId]) {
+        unreadMessages.client[projId] = 0;
+        updateUnreadBadges();
+      }
+      
+      // Filter messages by role for subcontractor and client tabs
+      const subMessages = messages.filter(m => m.from_role === 'RCE' || m.from_role === 'Subcontractor' || m.from_role === 'SurveyCo, LLC');
+      const clientMessages = messages.filter(m => m.from_role === 'RCE' || m.from_role === 'Client');
+      
+      empSubChat.innerHTML = subMessages.length
+        ? subMessages
+            .map(
+              (m) => `
+          <div class="chat-message">
+            <div><strong>${m.from_role}</strong>: ${m.text}</div>
+            <div class="chat-meta">${m.timestamp}</div>
+          </div>
+        `
+            )
+            .join("")
+        : `<div class="empty-state">No subcontractor communications yet.</div>`;
+      
+      empClientChat.innerHTML = clientMessages.length
+        ? clientMessages
+            .map(
+              (m) => `
+          <div class="chat-message">
+            <div><strong>${m.from_role}</strong>: ${m.text}</div>
+            <div class="chat-meta">${m.timestamp}</div>
+          </div>
+        `
+            )
+            .join("")
+        : `<div class="empty-state">No client communications yet.</div>`;
+      
+      // Mark messages as read
+      fetch(`/api/projects/${projId}/messages/mark-read`, {
+        method: 'PUT'
+      });
+    })
+    .catch(err => {
+      console.error('Error fetching messages:', err);
+      empSubChat.innerHTML = '<div class="empty-state" style="color:red;">Error loading messages</div>';
+      empClientChat.innerHTML = '<div class="empty-state" style="color:red;">Error loading messages</div>';
+    });
 }
 
 empSubSend.addEventListener("click", () => {
@@ -1920,16 +2192,35 @@ empSubSend.addEventListener("click", () => {
   const projId = activeEmpProjectId;
   const now = new Date();
   const timestamp = now.toISOString().slice(0, 16).replace("T", " ");
-  localChats.employee.subcontractor[projId] =
-    localChats.employee.subcontractor[projId] || [];
-  localChats.employee.subcontractor[projId].push({
-    from: "RCE",
-    text: empSubInput.value.trim(),
-    timestamp,
+  const text = empSubInput.value.trim();
+  
+  // Save message to database
+  fetch(`/api/projects/${projId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: 'RCE',
+      text: text,
+      timestamp: timestamp
+    })
+  })
+  .then(res => res.json())
+  .then(data => {
+    console.log('Message sent:', data);
+    empSubInput.value = "";
+    const project = projects.find((p) => p.id === projId);
+    if (project) renderEmpComms(project);
+    
+    // If subcontractor is viewing this project, update their view
+    if (currentUserRole === 'subcontractor' && activeSubProjectId === projId) {
+      const subProject = projects.find((p) => p.id === projId);
+      if (subProject) renderSubProjectComms(subProject);
+    }
+  })
+  .catch(err => {
+    console.error('Error sending message:', err);
+    alert('Failed to send message. Please try again.');
   });
-  empSubInput.value = "";
-  const project = projects.find((p) => p.id === projId);
-  if (project) renderEmpComms(project);
 });
 
 empSubInput.addEventListener("keypress", (e) => {
@@ -1938,6 +2229,168 @@ empSubInput.addEventListener("keypress", (e) => {
     empSubSend.click();
   }
 });
+
+empClientSend.addEventListener("click", () => {
+  if (!activeEmpProjectId || !empClientInput.value.trim()) return;
+  const projId = activeEmpProjectId;
+  const now = new Date();
+  const timestamp = now.toISOString().slice(0, 16).replace("T", " ");
+  const text = empClientInput.value.trim();
+  
+  // Save message to database
+  fetch(`/api/projects/${projId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: 'RCE',
+      text: text,
+      timestamp: timestamp
+    })
+  })
+  .then(res => res.json())
+  .then(data => {
+    console.log('Message sent to client:', data);
+    empClientInput.value = "";
+    const project = projects.find((p) => p.id === projId);
+    if (project) renderEmpComms(project);
+  })
+  .catch(err => {
+    console.error('Error sending message to client:', err);
+    alert('Failed to send message. Please try again.');
+  });
+});
+
+empClientInput.addEventListener("keypress", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    empClientSend.click();
+  }
+});
+
+// Create subcontractor request handler
+const empSubCreateRequestBtn = document.getElementById("emp-sub-create-request-btn");
+if (empSubCreateRequestBtn) {
+  empSubCreateRequestBtn.addEventListener("click", async () => {
+    const contractorSelect = document.getElementById("emp-sub-request-contractor");
+    const titleInput = document.getElementById("emp-sub-request-title");
+    const dueInput = document.getElementById("emp-sub-request-due");
+    
+    if (!activeEmpProjectId) {
+      alert("Please select a project first");
+      return;
+    }
+    
+    const subcontractorId = contractorSelect.value;
+    const title = titleInput.value.trim();
+    const dueDate = dueInput.value;
+    
+    if (!subcontractorId) {
+      alert("Please select a subcontractor");
+      return;
+    }
+    
+    if (!title) {
+      alert("Please enter a request title");
+      return;
+    }
+    
+    try {
+      const response = await fetch(`/api/projects/${activeEmpProjectId}/subcontractor-requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subcontractorId,
+          title,
+          dueDate
+        })
+      });
+      
+      const data = await response.json();
+      
+      if (data.success) {
+        alert('Request sent to subcontractor successfully!');
+        // Clear form
+        contractorSelect.value = '';
+        titleInput.value = '';
+        dueInput.value = '';
+      } else {
+        alert('Failed to send request: ' + (data.message || 'Unknown error'));
+      }
+    } catch (err) {
+      console.error('Error creating subcontractor request:', err);
+      alert('Failed to create request. Please try again.');
+    }
+  });
+}
+
+// Function to render acknowledged requests in employee view
+function renderAcknowledgedRequests() {
+  const container = document.getElementById('emp-acknowledged-requests');
+  if (!container || !activeEmpProjectId) return;
+  
+  fetch(`/api/projects/${activeEmpProjectId}/acknowledged-requests`)
+    .then(res => res.json())
+    .then(data => {
+      const requests = data.requests || [];
+      
+      if (requests.length === 0) {
+        container.innerHTML = '';
+        return;
+      }
+      
+      const requestsHTML = requests.map(request => {
+        const acknowledgedDate = new Date(request.updated_at).toLocaleString();
+        const dueDate = request.due_date ? new Date(request.due_date).toLocaleDateString() : 'No due date';
+        
+        return `
+          <div style="margin-bottom:12px;padding:12px;background:#e8f5e9;border-left:4px solid #4caf50;border-radius:4px;">
+            <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:8px;">
+              <div>
+                <div style="font-weight:600;color:#2e7d32;margin-bottom:4px;">✓ Request Acknowledged: ${request.title}</div>
+                <div style="font-size:0.85rem;color:#666;">Acknowledged: ${acknowledgedDate}</div>
+                <div style="font-size:0.85rem;color:#666;">Due: ${dueDate}</div>
+              </div>
+              <button onclick="dismissAcknowledgment(${request.id})" style="background:#4caf50;color:white;border:none;padding:6px 12px;border-radius:4px;cursor:pointer;font-size:0.8rem;">Dismiss</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      
+      container.innerHTML = `
+        <div style="margin-bottom:20px;">
+          <h3 style="margin-top:0;margin-bottom:12px;color:#4caf50;">Acknowledged Requests</h3>
+          ${requestsHTML}
+        </div>
+      `;
+    })
+    .catch(err => {
+      console.error('Error loading acknowledged requests:', err);
+      container.innerHTML = '';
+    });
+}
+
+// Function to dismiss an acknowledgment
+window.dismissAcknowledgment = async function(requestId) {
+  try {
+    const response = await fetch(`/api/subcontractor-requests/${requestId}/dismiss`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' }
+    });
+    
+    const data = await response.json();
+    
+    if (data.success) {
+      renderAcknowledgedRequests();
+      updateUnreadBadges();
+    } else {
+      alert('Failed to dismiss acknowledgment');
+    }
+  } catch (err) {
+    console.error('Error dismissing acknowledgment:', err);
+    alert('Error dismissing acknowledgment');
+  }
+}
+
 
 if (empClientSend) {
   empClientSend.addEventListener("click", () => {
@@ -2367,6 +2820,11 @@ document.querySelectorAll("[data-emp-tab]").forEach((tabEl) => {
     const targetPanel = document.getElementById(`emp-panel-${tabName}`);
     if (targetPanel) {
       targetPanel.classList.add("active");
+      
+      // If switching to subcomms tab, load acknowledged requests
+      if (tabName === 'subcomms' && activeEmpProjectId) {
+        renderAcknowledgedRequests();
+      }
     } else {
       console.error('Panel not found:', `emp-panel-${tabName}`);
     }
@@ -3140,6 +3598,286 @@ function renderTeamTasks() {
 }
 
 // ===========================
+// CAPACITY TRACKING VIEW LOGIC
+// ===========================
+
+async function renderCapacityTracking() {
+  const tableBody = document.getElementById("capacity-table-body");
+  const weekInput = document.getElementById("capacity-week-input");
+  const timelineChart = document.getElementById("project-timeline-chart");
+  const projectsPhasesBody = document.getElementById("active-projects-phases-body");
+  
+  if (!tableBody) return;
+  
+  tableBody.innerHTML = "<tr><td colspan='6' style='text-align:center;'>Loading capacity data...</td></tr>";
+  
+  // Render active projects and phases table
+  if (projectsPhasesBody) {
+    renderActiveProjectsPhases(projectsPhasesBody);
+  }
+  
+  // Render project timeline
+  if (timelineChart) {
+    renderProjectTimeline(timelineChart);
+  }
+  
+  try {
+    // Fetch capacity data from API (populated by OneDrive sync worker)
+    const response = await fetch('/api/capacity');
+    if (!response.ok) {
+      throw new Error('Failed to fetch capacity data');
+    }
+    
+    const data = await response.json();
+    
+    // Update week input if data contains week information
+    if (weekInput && data.weekOf) {
+      weekInput.value = data.weekOf;
+    } else if (weekInput && !weekInput.value) {
+      // Set default week value if empty (current week's Monday)
+      const today = new Date();
+      const dayOfWeek = today.getDay();
+      const daysToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+      const monday = new Date(today);
+      monday.setDate(today.getDate() + daysToMonday);
+      
+      const options = { month: 'short', day: 'numeric', year: 'numeric' };
+      weekInput.value = monday.toLocaleDateString('en-US', options);
+    }
+    
+    tableBody.innerHTML = "";
+    
+    // Check if we have capacity data from Excel
+    if (!data.employees || data.employees.length === 0) {
+      tableBody.innerHTML = "<tr><td colspan='6' style='text-align:center;color:var(--text-muted);'>No capacity data available. Waiting for OneDrive sync...</td></tr>";
+      return;
+    }
+    
+    // Render each employee's capacity from Excel data
+    data.employees.forEach(empData => {
+      const totalHours = empData.totalHours || 0;
+      const billableHours = empData.billableHours || 0;
+      const nonBillableHours = empData.nonBillableHours || 0;
+      const weeklyCapacity = 40;
+      const utilization = (totalHours / weeklyCapacity) * 100;
+      
+      let statusClass = "available";
+      let statusText = "Available";
+      let barClass = "low";
+      
+      if (utilization >= 100) {
+        statusClass = "overbooked";
+        statusText = "Overbooked";
+        barClass = "over";
+      } else if (utilization >= 80) {
+        statusClass = "busy";
+        statusText = "At Capacity";
+        barClass = "high";
+      } else if (utilization >= 60) {
+        statusClass = "moderate";
+        statusText = "Moderate";
+        barClass = "medium";
+      }
+      
+      const row = document.createElement("tr");
+      row.innerHTML = `
+        <td style="font-weight:600;">
+          <a href="#" onclick="openEmployeeCalendar('${empData.employeeName}'); return false;" style="color:var(--primary);text-decoration:underline;cursor:pointer;">
+            ${empData.employeeName}
+          </a>
+        </td>
+        <td style="text-align:center;">${totalHours.toFixed(1)} hrs</td>
+        <td style="text-align:center;">${billableHours.toFixed(1)} hrs</td>
+        <td style="text-align:center;">${nonBillableHours.toFixed(1)} hrs</td>
+        <td>
+          <div class="capacity-bar-container">
+            <div class="capacity-bar ${barClass}" style="width: ${Math.min(utilization, 100)}%">
+              ${utilization.toFixed(0)}%
+            </div>
+          </div>
+        </td>
+        <td style="text-align:center;">
+          <span class="capacity-status ${statusClass}">${statusText}</span>
+        </td>
+      `;
+      tableBody.appendChild(row);
+    });
+  } catch (error) {
+    console.error('Error loading capacity data:', error);
+    tableBody.innerHTML = "<tr><td colspan='6' style='text-align:center;color:#e74c3c;'>Error loading capacity data. Please try again later.</td></tr>";
+  }
+}
+
+function renderProjectTimeline(container) {
+  // Get all active projects with start and end dates
+  const activeProjects = projects.filter(p => 
+    p.status === 'active' && p.startDate && p.endDate
+  );
+  
+  if (activeProjects.length === 0) {
+    container.innerHTML = '<p style="color:var(--text-muted);text-align:center;padding:20px;">No active projects with dates to display.</p>';
+    return;
+  }
+  
+  // Find date range
+  const today = new Date();
+  const allDates = [];
+  activeProjects.forEach(p => {
+    allDates.push(new Date(p.startDate));
+    allDates.push(new Date(p.endDate));
+  });
+  
+  const minDate = new Date(Math.min(...allDates));
+  const maxDate = new Date(Math.max(...allDates));
+  const totalDays = Math.ceil((maxDate - minDate) / (1000 * 60 * 60 * 24)) + 1;
+  
+  // Build timeline HTML
+  let html = '<div style="position:relative;padding:10px 0;">';
+  
+  // Timeline header with month markers
+  html += '<div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:0.85rem;color:var(--text-muted);">';
+  html += `<span>${minDate.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}</span>`;
+  html += '<span style="color:#e74c3c;font-weight:600;">Today</span>';
+  html += `<span>${maxDate.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}</span>`;
+  html += '</div>';
+  
+  // Today marker line
+  const todayPosition = ((today - minDate) / (maxDate - minDate)) * 100;
+  if (todayPosition >= 0 && todayPosition <= 100) {
+    html += `<div style="position:absolute;left:${todayPosition}%;top:35px;bottom:0;width:2px;background:#e74c3c;z-index:10;"></div>`;
+  }
+  
+  // Project bars
+  activeProjects.forEach((project, idx) => {
+    const startDate = new Date(project.startDate);
+    const endDate = new Date(project.endDate);
+    
+    const startPercent = ((startDate - minDate) / (maxDate - minDate)) * 100;
+    const widthPercent = ((endDate - startDate) / (maxDate - minDate)) * 100;
+    
+    const colors = ['#3498db', '#2ecc71', '#9b59b6', '#f39c12', '#1abc9c', '#e67e22'];
+    const color = colors[idx % colors.length];
+    
+    html += `
+      <div style="margin-bottom:12px;">
+        <div style="font-size:0.9rem;margin-bottom:4px;font-weight:600;color:var(--text);">
+          ${project.title || 'Untitled Project'}
+        </div>
+        <div style="position:relative;height:28px;background:#e9ecef;border-radius:4px;">
+          <div style="position:absolute;left:${startPercent}%;width:${widthPercent}%;height:100%;background:${color};border-radius:4px;display:flex;align-items:center;justify-content:center;color:white;font-size:0.75rem;font-weight:600;box-shadow:0 2px 4px rgba(0,0,0,0.1);">
+            <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 8px;">
+              ${startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} - ${endDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+            </span>
+          </div>
+        </div>
+      </div>
+    `;
+  });
+  
+  html += '</div>';
+  
+  // Summary stats
+  html += `
+    <div style="display:flex;gap:24px;margin-top:16px;padding-top:16px;border-top:1px solid #dee2e6;font-size:0.9rem;">
+      <div>
+        <span style="color:var(--text-muted);">Active Projects:</span>
+        <strong style="margin-left:6px;color:var(--primary);">${activeProjects.length}</strong>
+      </div>
+      <div>
+        <span style="color:var(--text-muted);">Timeline Span:</span>
+        <strong style="margin-left:6px;color:var(--primary);">${totalDays} days</strong>
+      </div>
+    </div>
+  `;
+  
+  container.innerHTML = html;
+}
+
+function renderActiveProjectsPhases(tbody) {
+  // Get all active projects with dates
+  const activeProjects = projects.filter(p => p.status === 'active');
+  
+  if (activeProjects.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--text-muted);">No active projects found.</td></tr>';
+    return;
+  }
+  
+  tbody.innerHTML = '';
+  
+  // Sort by start date
+  activeProjects.sort((a, b) => {
+    const dateA = a.startDate ? new Date(a.startDate) : new Date();
+    const dateB = b.startDate ? new Date(b.startDate) : new Date();
+    return dateA - dateB;
+  });
+  
+  activeProjects.forEach(project => {
+    const phases = project.phases || [];
+    
+    if (phases.length === 0) {
+      // Project without phases
+      const startDate = project.startDate ? new Date(project.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not set';
+      const endDate = project.endDate ? new Date(project.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not set';
+      
+      let duration = 'N/A';
+      if (project.startDate && project.endDate) {
+        const days = Math.ceil((new Date(project.endDate) - new Date(project.startDate)) / (1000 * 60 * 60 * 24));
+        duration = `${days} days`;
+      }
+      
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td style="padding:12px;border-bottom:1px solid #dee2e6;font-weight:600;">${project.title || 'Untitled Project'}</td>
+        <td style="padding:12px;border-bottom:1px solid #dee2e6;color:var(--text-muted);font-style:italic;">No phases</td>
+        <td style="padding:12px;border-bottom:1px solid #dee2e6;text-align:center;">${startDate}</td>
+        <td style="padding:12px;border-bottom:1px solid #dee2e6;text-align:center;">${endDate}</td>
+        <td style="padding:12px;border-bottom:1px solid #dee2e6;text-align:center;">${duration}</td>
+        <td style="padding:12px;border-bottom:1px solid #dee2e6;text-align:center;">
+          <span style="padding:4px 8px;border-radius:4px;font-size:0.85rem;background:#2ecc71;color:white;">Active</span>
+        </td>
+      `;
+      tbody.appendChild(row);
+    } else {
+      // Project with phases
+      phases.forEach((phase, idx) => {
+        const startDate = phase.startDate ? new Date(phase.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not set';
+        const endDate = phase.endDate ? new Date(phase.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not set';
+        
+        let duration = 'N/A';
+        if (phase.startDate && phase.endDate) {
+          const days = Math.ceil((new Date(phase.endDate) - new Date(phase.startDate)) / (1000 * 60 * 60 * 24));
+          duration = `${days} days`;
+        }
+        
+        // Determine phase status based on progress
+        let phaseStatus = 'In Progress';
+        let statusColor = '#3498db';
+        if (phase.progressStatus === 'complete' || phase.tasksComplete === phase.totalTasks) {
+          phaseStatus = 'Complete';
+          statusColor = '#2ecc71';
+        } else if (phase.progressStatus === 'pending' || phase.tasksComplete === 0) {
+          phaseStatus = 'Not Started';
+          statusColor = '#95a5a6';
+        }
+        
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td style="padding:12px;border-bottom:1px solid #dee2e6;${idx === 0 ? 'font-weight:600;' : 'padding-left:32px;color:var(--text-muted);'}">${idx === 0 ? project.title || 'Untitled Project' : ''}</td>
+          <td style="padding:12px;border-bottom:1px solid #dee2e6;">${phase.title || `Phase ${idx + 1}`}</td>
+          <td style="padding:12px;border-bottom:1px solid #dee2e6;text-align:center;">${startDate}</td>
+          <td style="padding:12px;border-bottom:1px solid #dee2e6;text-align:center;">${endDate}</td>
+          <td style="padding:12px;border-bottom:1px solid #dee2e6;text-align:center;">${duration}</td>
+          <td style="padding:12px;border-bottom:1px solid #dee2e6;text-align:center;">
+            <span style="padding:4px 8px;border-radius:4px;font-size:0.85rem;background:${statusColor};color:white;">${phaseStatus}</span>
+          </td>
+        `;
+        tbody.appendChild(row);
+      });
+    }
+  });
+}
+
+// ===========================
 // CLIENT VIEW LOGIC
 // ===========================
 
@@ -3506,22 +4244,30 @@ function deleteClientErosionReport(projectId, reportIndex) {
 
 function renderClientComms(project) {
   const projId = project.id;
-  if (!localChats.client[projId]) {
-    localChats.client[projId] = [...(project.chats?.client || [])];
-  }
-  const messages = localChats.client[projId];
-  clientChatBox.innerHTML = messages.length
-    ? messages
-        .map(
-          (m) => `
-      <div class="chat-message">
-        <div><strong>${m.from}</strong>: ${m.text}</div>
-        <div class="chat-meta">${m.timestamp}</div>
-      </div>
-    `
-        )
-        .join("")
-    : `<div class="empty-state">No communication yet. Use this space to store all project messages.</div>`;
+  
+  // Fetch messages from database
+  fetch(`/api/projects/${projId}/messages`)
+    .then(res => res.json())
+    .then(data => {
+      const messages = data.messages || [];
+      
+      clientChatBox.innerHTML = messages.length
+        ? messages
+            .map(
+              (m) => `
+          <div class="chat-message">
+            <div><strong>${m.from_role}</strong>: ${m.text}</div>
+            <div class="chat-meta">${m.timestamp}</div>
+          </div>
+        `
+            )
+            .join("")
+        : `<div class="empty-state">No communication yet. Use this space to store all project messages.</div>`;
+    })
+    .catch(err => {
+      console.error('Error loading messages:', err);
+      clientChatBox.innerHTML = '<div class="empty-state" style="color:red;">Error loading messages</div>';
+    });
 }
 
 clientChatSend.addEventListener("click", () => {
@@ -3529,15 +4275,29 @@ clientChatSend.addEventListener("click", () => {
   const projId = activeClientProjectId;
   const now = new Date();
   const timestamp = now.toISOString().slice(0, 16).replace("T", " ");
-  localChats.client[projId] = localChats.client[projId] || [];
-  localChats.client[projId].push({
-    from: "Client",
-    text: clientChatInput.value.trim(),
-    timestamp,
+  const text = clientChatInput.value.trim();
+  
+  // Save message to database
+  fetch(`/api/projects/${projId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: 'Client',
+      text: text,
+      timestamp: timestamp
+    })
+  })
+  .then(res => res.json())
+  .then(data => {
+    console.log('Client message sent:', data);
+    clientChatInput.value = "";
+    const project = projects.find((p) => p.id === projId);
+    if (project) renderClientComms(project);
+  })
+  .catch(err => {
+    console.error('Error sending client message:', err);
+    alert('Failed to send message. Please try again.');
   });
-  clientChatInput.value = "";
-  const project = projects.find((p) => p.id === projId);
-  if (project) renderClientComms(project);
 });
 
 document.querySelectorAll("[data-client-tab]").forEach((tabEl) => {
@@ -3559,127 +4319,546 @@ document.querySelectorAll("[data-client-tab]").forEach((tabEl) => {
 // ===========================
 // SUBCONTRACTOR VIEW LOGIC
 // ===========================
-const subSelectEl = document.getElementById("sub-select");
-const subDeliverableListEl = document.getElementById(
-  "sub-deliverable-list"
-);
-const subDeliverableCountEl = document.getElementById(
-  "sub-deliverable-count"
-);
+const subProjectListEl = document.getElementById("sub-project-list");
+const subProjectCountEl = document.getElementById("sub-project-count");
 const subDetailTitle = document.getElementById("sub-detail-title");
 const subDetailSubtitle = document.getElementById("sub-detail-subtitle");
 const subDetailBadge = document.getElementById("sub-detail-badge");
 const subInfoGrid = document.getElementById("sub-info-grid");
-const subProgressWrapper = document.getElementById("sub-progress-wrapper");
 const subChatBox = document.getElementById("sub-chat-box");
 const subChatInput = document.getElementById("sub-chat-input");
 const subChatSend = document.getElementById("sub-chat-send");
-const subAddDeliverableBtn = document.getElementById("sub-add-deliverable-btn");
 
-let activeSubId = null;
-let activeDeliverableId = null;
+let activeSubProjectId = null;
 
-// Add deliverable button handler
-if (subAddDeliverableBtn) {
-  subAddDeliverableBtn.addEventListener('click', () => {
-    // Show inline modal for deliverable creation
-    const modalOverlay = document.createElement('div');
-    modalOverlay.style.cssText = `
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: rgba(0,0,0,0.5);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 1000;
+// Store subcontractor requests globally
+let subcontractorRequests = [];
+
+function renderSubProjects() {
+  if (!subProjectListEl) return;
+  
+  subProjectListEl.innerHTML = "";
+  
+  // Fetch subcontractor requests from database
+  if (currentUser && currentUser.role === 'subcontractor') {
+    const subcontractorId = currentUser.subcontractorId; // Use logged-in subcontractor's ID
+    
+    fetch(`/api/subcontractor-requests/${subcontractorId}`)
+      .then(res => res.json())
+      .then(data => {
+        subcontractorRequests = data.requests || [];
+        
+        // Show count
+        if (subProjectCountEl) {
+          subProjectCountEl.textContent = `${projects.length} project(s)`;
+        }
+        
+        // Display existing projects with requests under them
+        renderExistingSubProjects();
+      })
+      .catch(err => {
+        console.error('Error fetching subcontractor requests:', err);
+        renderExistingSubProjects();
+      });
+  } else {
+    renderExistingSubProjects();
+  }
+}
+
+function renderExistingSubProjects() {
+  // Clear the list first to prevent duplicates
+  if (subProjectListEl) {
+    subProjectListEl.innerHTML = '';
+  }
+  
+  if (projects.length === 0) {
+    if (subProjectListEl) {
+      subProjectListEl.innerHTML = '<div class="empty-state">No projects available yet.</div>';
+    }
+    return;
+  }
+  
+  projects.forEach((project) => {
+    // Check for unread messages
+    const projectMessages = localChats.employee.subcontractor[project.id] || [];
+    const unreadCount = projectMessages.filter(m => m.from === "RCE" && !m.read).length;
+    
+    // Check for pending requests for this project
+    const pendingRequests = subcontractorRequests.filter(r => 
+      r.project_id === project.id && r.status === 'pending'
+    );
+    
+    const item = document.createElement("div");
+    item.className = "project-item";
+    item.dataset.projectId = project.id;
+    
+    // Add active class if this is the selected project
+    if (activeSubProjectId === project.id) {
+      item.classList.add("active");
+    }
+    
+    // Add notification indicator if there are unread messages or pending requests
+    if (unreadCount > 0 || pendingRequests.length > 0) {
+      item.style.borderLeft = "4px solid #f44336";
+      item.style.background = "rgba(244, 67, 54, 0.05)";
+    }
+    
+    item.innerHTML = `
+      <div class="project-main">
+        <div class="project-title" style="color:#000;">
+          ${project.id} – ${project.name}
+          ${unreadCount > 0 ? `<span style="display:inline-block;background:#f44336;color:white;border-radius:10px;padding:2px 6px;font-size:0.7rem;margin-left:6px;">${unreadCount}</span>` : ''}
+          ${pendingRequests.length > 0 ? `<span style="display:inline-block;background:#2196F3;color:white;border-radius:10px;padding:2px 6px;font-size:0.7rem;margin-left:6px;">${pendingRequests.length} NEW</span>` : ''}
+        </div>
+        <div class="project-subtitle">
+          PM: ${project.pmName || "N/A"}${project.subDeliverable ? " • Deliverable: " + project.subDeliverable : ""}
+        </div>
+      </div>
+      <div class="project-metric">
+        <span style="font-size:0.75rem;color:var(--text-muted);">${project.subDeliverable || "No deliverable set"}</span>
+      </div>
     `;
     
-    const modalBox = document.createElement('div');
-    modalBox.style.cssText = `
-      background: white;
-      padding: 24px;
-      border-radius: 8px;
-      max-width: 400px;
-      width: 90%;
-      box-shadow: 0 10px 40px rgba(0,0,0,0.2);
-    `;
-    
-    modalBox.innerHTML = `
-      <h3 style="margin-top:0;">Create New Deliverable</h3>
-      <div style="margin-bottom:12px;">
-        <label style="display:block;margin-bottom:4px;font-weight:500;">Title:</label>
-        <input type="text" id="new-deliverable-title" placeholder="Enter deliverable title" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
-      </div>
-      <div style="margin-bottom:12px;">
-        <label style="display:block;margin-bottom:4px;font-weight:500;">Project Name:</label>
-        <input type="text" id="new-deliverable-project" placeholder="Enter project name" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
-      </div>
-      <div style="margin-bottom:16px;">
-        <label style="display:block;margin-bottom:4px;font-weight:500;">Due Date:</label>
-        <input type="date" id="new-deliverable-due" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
-      </div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;">
-        <button id="modal-cancel" style="padding:8px 16px;background:#ccc;border:none;border-radius:4px;cursor:pointer;">Cancel</button>
-        <button id="modal-save" style="padding:8px 16px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;">Create Deliverable</button>
-      </div>
-    `;
-    
-    modalOverlay.appendChild(modalBox);
-    document.body.appendChild(modalOverlay);
-    
-    const titleInput = modalBox.querySelector('#new-deliverable-title');
-    const projectInput = modalBox.querySelector('#new-deliverable-project');
-    const dueInput = modalBox.querySelector('#new-deliverable-due');
-    const saveBtn = modalBox.querySelector('#modal-save');
-    const cancelBtn = modalBox.querySelector('#modal-cancel');
-    
-    // Set default due date to today
-    dueInput.value = new Date().toISOString().slice(0, 10);
-    titleInput.focus();
-    
-    const cleanup = () => {
-      modalOverlay.remove();
-    };
-    
-    saveBtn.addEventListener('click', () => {
-      const title = titleInput.value.trim();
-      const projectName = projectInput.value.trim();
-      const dueDate = dueInput.value;
-      
-      if (!title || !projectName) {
-        alert('Please fill in title and project name');
-        return;
-      }
-      
-      const newId = 'deliv-' + Date.now();
-      const newDeliverable = {
-        id: newId,
-        subcontractorId: activeSubId,
-        projectId: projectName.toLowerCase().replace(/\s+/g, '-'),
-        projectName: projectName,
-        title: title,
-        requestedDate: new Date().toISOString().slice(0, 10),
-        dueDate: dueDate || new Date().toISOString().slice(0, 10),
-        status: 'not-started',
-        progressPercent: 0,
-        chats: []
-      };
-      
-      subcontractorDeliverables.push(newDeliverable);
-      cleanup();
-      renderSubDeliverables();
-      selectSubDeliverable(newId);
+    item.addEventListener("click", () => {
+      selectSubProject(project.id);
     });
     
-    cancelBtn.addEventListener('click', cleanup);
-    modalOverlay.addEventListener('click', (e) => {
-      if (e.target === modalOverlay) cleanup();
+    subProjectListEl.appendChild(item);
+  });
+  
+  // Auto-select first project if none selected
+  if (projects.length > 0 && !activeSubProjectId) {
+    selectSubProject(projects[0].id);
+  }
+}
+
+function selectSubProject(projectId) {
+  activeSubProjectId = projectId;
+  
+  // Update active state in list
+  document.querySelectorAll("#sub-project-list .project-item").forEach((el) => {
+    el.classList.remove("active");
+  });
+  const activeEl = document.querySelector(
+    `#sub-project-list .project-item[data-project-id="${projectId}"]`
+  );
+  if (activeEl) activeEl.classList.add("active");
+
+  const project = projects.find((p) => p.id === projectId);
+  if (!project) return;
+
+  // Load project data from database and merge with local data
+  fetch(`/api/projects/${projectId}`)
+    .then(res => res.json())
+    .then(data => {
+      if (data.ok && data.project) {
+        // Merge database data with local project data
+        if (data.project.pm_name) project.pmName = data.project.pm_name;
+        if (data.project.start_date) project.startDate = data.project.start_date;
+      }
+      
+      subDetailTitle.textContent = `${project.id} – ${project.name}`;
+      subDetailSubtitle.textContent = `PM: ${project.pmName || "N/A"}`;
+      subDetailBadge.style.display = "inline-block";
+      subDetailBadge.textContent = project.status || "Active";
+
+      renderSubProjectInfo(project);
+      renderSubDeliverablesList(project);
+      renderSubProjectComms(project);
+      
+      // Mark messages as read
+      if (localChats.employee.subcontractor[projectId]) {
+        localChats.employee.subcontractor[projectId].forEach(m => {
+          if (m.from === "RCE") m.read = true;
+        });
+        renderSubProjects(); // Refresh to remove unread indicator
+      }
+    })
+    .catch(err => {
+      console.error('Error loading project data:', err);
+      // Continue with local data if fetch fails
+      subDetailTitle.textContent = `${project.id} – ${project.name}`;
+      subDetailSubtitle.textContent = `PM: ${project.pmName || "N/A"}`;
+      subDetailBadge.style.display = "inline-block";
+      subDetailBadge.textContent = project.status || "Active";
+
+      renderSubProjectInfo(project);
+      renderSubDeliverablesList(project);
+      renderSubProjectComms(project);
+      
+      if (localChats.employee.subcontractor[projectId]) {
+        localChats.employee.subcontractor[projectId].forEach(m => {
+          if (m.from === "RCE") m.read = true;
+        });
+        renderSubProjects();
+      }
+    });
+}
+
+function renderSubProjectInfo(project) {
+  if (!subInfoGrid) return;
+  
+  subInfoGrid.innerHTML = `
+    <div class="info-field">
+      <label>Project ID</label>
+      <span>${project.id}</span>
+    </div>
+    <div class="info-field">
+      <label>Project Name</label>
+      <span>${project.name}</span>
+    </div>
+    <div class="info-field">
+      <label>Project Manager</label>
+      <span>${project.pmName || "N/A"}</span>
+    </div>
+  `;
+}
+
+function renderSubDeliverablesList(project) {
+  const listEl = document.getElementById('sub-deliverables-list');
+  const inputEl = document.getElementById('sub-new-deliverable-input');
+  const addBtn = document.getElementById('sub-add-deliverable-item-btn');
+  
+  if (!listEl) {
+    console.error('sub-deliverables-list element not found');
+    return;
+  }
+  
+  console.log('Rendering deliverables for project:', project.id, 'User:', currentUser);
+  
+  // Fetch both deliverables and subcontractor requests
+  Promise.all([
+    fetch(`/api/projects/${project.id}/deliverables`).then(res => res.json()).catch(err => {
+      console.error('Error fetching deliverables:', err);
+      return { deliverables: [] };
+    }),
+    currentUser && currentUser.subcontractorId ? 
+      fetch(`/api/subcontractor-requests/${currentUser.subcontractorId}`).then(res => res.json()).catch(err => {
+        console.error('Error fetching subcontractor requests:', err);
+        return { requests: [] };
+      }) :
+      Promise.resolve({ requests: [] })
+  ])
+    .then(([delivData, requestsData]) => {
+      console.log('Fetched deliverables:', delivData);
+      console.log('Fetched requests:', requestsData);
+      
+      const deliverables = delivData.deliverables || [];
+      const allRequests = requestsData.requests || [];
+      
+      // Filter requests for this specific project
+      const projectRequests = allRequests.filter(r => r.project_id === project.id);
+      
+      console.log('Project requests for', project.id, ':', projectRequests);
+      
+      // Render the list
+      listEl.innerHTML = '';
+      
+      // Render subcontractor requests first
+      if (projectRequests.length > 0) {
+        projectRequests.forEach((request) => {
+          const itemDiv = document.createElement('div');
+          itemDiv.style.cssText = 'display:flex;align-items:center;gap:12px;padding:8px 12px;background:rgba(33,150,243,0.05);border:1px solid #2196F3;border-radius:4px;margin-bottom:8px;';
+          
+          const dueDate = request.due_date ? new Date(request.due_date).toLocaleDateString() : 'No due date';
+          const isAcknowledged = request.status === 'acknowledged';
+          
+          itemDiv.innerHTML = `
+            <input 
+              type="checkbox" 
+              class="request-checkbox" 
+              data-request-id="${request.id}"
+              ${isAcknowledged ? 'checked' : ''}
+              style="width:18px;height:18px;cursor:pointer;flex-shrink:0;"
+            />
+            <div style="flex:1;">
+              <div style="font-weight:600;color:#2196F3;font-size:0.9rem;${isAcknowledged ? 'text-decoration:line-through;opacity:0.7;' : ''}">${request.title}</div>
+              <div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">Due: ${dueDate} • ${isAcknowledged ? 'Acknowledged' : 'Pending'}</div>
+            </div>
+          `;
+          
+          listEl.appendChild(itemDiv);
+        });
+        
+        // Add event listeners for request checkboxes
+        listEl.querySelectorAll('.request-checkbox').forEach(checkbox => {
+          checkbox.addEventListener('change', async (e) => {
+            const requestId = e.target.dataset.requestId;
+            const isChecked = e.target.checked;
+            
+            if (isChecked) {
+              try {
+                const response = await fetch(`/api/subcontractor-requests/${requestId}/acknowledge`, {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' }
+                });
+                const data = await response.json();
+                
+                if (data.success) {
+                  alert('Request acknowledged! The employee has been notified.');
+                  renderSubDeliverablesList(project);
+                  renderSubProjects(); // Refresh project list to remove notification badge
+                } else {
+                  alert('Failed to acknowledge request');
+                  e.target.checked = false;
+                }
+              } catch (err) {
+                console.error('Error acknowledging request:', err);
+                alert('Error acknowledging request');
+                e.target.checked = false;
+              }
+            }
+          });
+        });
+      }
+      
+      // Render regular deliverables
+      if (deliverables.length === 0 && projectRequests.length === 0) {
+        listEl.innerHTML = '<div class="empty-state">No deliverables added yet. Add items below.</div>';
+      } else if (deliverables.length > 0) {
+        deliverables.forEach((item) => {
+          const itemDiv = document.createElement('div');
+          itemDiv.style.cssText = 'display:flex;align-items:center;gap:12px;padding:8px 12px;background:#f9fafb;border:1px solid var(--border);border-radius:4px;margin-bottom:8px;';
+          
+          itemDiv.innerHTML = `
+            <input 
+              type="checkbox" 
+              class="deliverable-checkbox" 
+              data-id="${item.id}"
+              ${item.completed ? 'checked' : ''}
+              style="width:18px;height:18px;cursor:pointer;flex-shrink:0;"
+            />
+            <input 
+              type="text" 
+              class="deliverable-text" 
+              data-id="${item.id}"
+              value="${item.text}"
+              style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;${item.completed ? 'text-decoration:line-through;opacity:0.6;' : ''}"
+            />
+            <button 
+              class="deliverable-delete" 
+              data-id="${item.id}"
+              style="padding:4px 8px;font-size:0.75rem;background:#d9534f;color:white;border:none;border-radius:4px;cursor:pointer;"
+            >Delete</button>
+          `;
+          
+          listEl.appendChild(itemDiv);
+        });
+        
+        // Add event listeners for checkboxes
+        listEl.querySelectorAll('.deliverable-checkbox').forEach(checkbox => {
+          checkbox.addEventListener('change', async (e) => {
+            const id = e.target.dataset.id;
+            const completed = e.target.checked;
+            
+            try {
+              await fetch(`/api/projects/${project.id}/deliverables/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ completed })
+              });
+              renderSubDeliverablesList(project);
+            } catch (err) {
+              console.error('Error updating deliverable:', err);
+              alert('Failed to update deliverable');
+            }
+          });
+        });
+        
+        // Add event listeners for text inputs
+        listEl.querySelectorAll('.deliverable-text').forEach(input => {
+          input.addEventListener('change', async (e) => {
+            const id = e.target.dataset.id;
+            const text = e.target.value.trim();
+            
+            if (!text) {
+              alert('Deliverable text cannot be empty');
+              renderSubDeliverablesList(project);
+              return;
+            }
+            
+            try {
+              await fetch(`/api/projects/${project.id}/deliverables/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text })
+              });
+            } catch (err) {
+              console.error('Error updating deliverable:', err);
+              alert('Failed to update deliverable');
+            }
+          });
+        });
+        
+        // Add event listeners for delete buttons
+        listEl.querySelectorAll('.deliverable-delete').forEach(btn => {
+          btn.addEventListener('click', async (e) => {
+            const id = e.target.dataset.id;
+            
+            if (!confirm('Delete this deliverable item?')) return;
+            
+            try {
+              await fetch(`/api/projects/${project.id}/deliverables/${id}`, {
+                method: 'DELETE'
+              });
+              renderSubDeliverablesList(project);
+            } catch (err) {
+              console.error('Error deleting deliverable:', err);
+              alert('Failed to delete deliverable');
+            }
+          });
+        });
+      }
+      
+      // Setup add button handler
+      if (addBtn && inputEl) {
+        console.log('Setting up add deliverable button');
+        // Remove all existing event listeners
+        addBtn.replaceWith(addBtn.cloneNode(true));
+        const newAddBtn = document.getElementById('sub-add-deliverable-item-btn');
+        
+        inputEl.replaceWith(inputEl.cloneNode(true));
+        const newInputEl = document.getElementById('sub-new-deliverable-input');
+        
+        const addDeliverable = async () => {
+          const text = newInputEl.value.trim();
+          console.log('Add deliverable clicked, text:', text);
+          if (!text) return;
+          
+          try {
+            console.log('Sending POST request to add deliverable');
+            const response = await fetch(`/api/projects/${project.id}/deliverables`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text })
+            });
+            const result = await response.json();
+            console.log('Add deliverable response:', result);
+            newInputEl.value = '';
+            renderSubDeliverablesList(project);
+          } catch (err) {
+            console.error('Error adding deliverable:', err);
+            alert('Failed to add deliverable');
+          }
+        };
+        
+        newAddBtn.addEventListener('click', (e) => {
+          console.log('Button clicked!');
+          addDeliverable();
+        });
+        
+        newInputEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            console.log('Enter pressed!');
+            e.preventDefault();
+            addDeliverable();
+          }
+        });
+      } else {
+        console.error('Add button or input not found!', { addBtn, inputEl });
+      }
+    })
+    .catch(err => {
+      console.error('Error fetching deliverables:', err);
+      listEl.innerHTML = '<div class="empty-state" style="color:red;">Error loading deliverables</div>';
+    });
+}
+
+function renderSubProjectComms(project) {
+  if (!subChatBox) {
+    console.error("subChatBox element not found!");
+    return;
+  }
+  
+  const projId = project.id;
+  
+  // Fetch messages from API
+  fetch(`/api/projects/${projId}/messages`)
+    .then(res => res.json())
+    .then(data => {
+      const messages = data.messages || [];
+      
+      subChatBox.innerHTML = messages.length
+        ? messages
+            .map(
+              (m) => `
+          <div class="chat-message">
+            <div><strong>${m.from_role}</strong>: ${m.text}</div>
+            <div class="chat-meta">${m.timestamp}</div>
+          </div>
+        `
+            )
+            .join("")
+        : `<div class="empty-state">No messages yet. Send a message to RCE.</div>`;
+      
+      // Auto-scroll to bottom
+      setTimeout(() => {
+        subChatBox.scrollTop = subChatBox.scrollHeight;
+      }, 100);
+      
+      // Mark messages as read
+      fetch(`/api/projects/${projId}/messages/mark-read`, {
+        method: 'PUT'
+      });
+    })
+    .catch(err => {
+      console.error('Error fetching messages:', err);
+      subChatBox.innerHTML = '<div class="empty-state" style="color:red;">Error loading messages</div>';
+    });
+}
+
+// Send message from subcontractor
+if (subChatSend) {
+  subChatSend.addEventListener("click", () => {
+    if (!activeSubProjectId || !subChatInput.value.trim()) return;
+    
+    const projId = activeSubProjectId;
+    const now = new Date();
+    const timestamp = now.toISOString().slice(0, 16).replace("T", " ");
+    const text = subChatInput.value.trim();
+    
+    // Save message to database
+    fetch(`/api/projects/${projId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: 'Subcontractor',
+        text: text,
+        timestamp: timestamp
+      })
+    })
+    .then(res => res.json())
+    .then(data => {
+      console.log('Message sent:', data);
+      subChatInput.value = "";
+      
+      const project = projects.find((p) => p.id === projId);
+      if (project) {
+        renderSubProjectComms(project);
+        
+        // If employee is viewing this project, update their view
+        if (currentUserRole === 'employee' && activeEmpProjectId === projId) {
+          renderEmpComms(project);
+        }
+      }
+    })
+    .catch(err => {
+      console.error('Error sending message:', err);
+      alert('Failed to send message. Please try again.');
     });
   });
 }
+
+if (subChatInput) {
+  subChatInput.addEventListener("keypress", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (subChatSend) subChatSend.click();
+    }
+  });
+}
+
+let activeSubId = null;
 
 function initSubSelect() {
   if (currentUserRole === "subcontractor") {
@@ -3694,241 +4873,45 @@ function initSubSelect() {
   }
 }
 
-function renderSubDeliverables() {
-  const list = subcontractorDeliverables.filter((d) =>
-    activeSubId ? d.subcontractorId === activeSubId : true
-  );
-  subDeliverableListEl.innerHTML = "";
-  subDeliverableCountEl.textContent = `${list.length} deliverable(s)`;
-  list.forEach((d) => {
-    const item = document.createElement("div");
-    item.className = "project-item";
-    item.dataset.deliverableId = d.id;
-    
-    const isComplete = d.status === "complete";
-    
-    item.innerHTML = `
-      <input 
-        type="checkbox" 
-        class="deliverable-checkbox" 
-        data-deliverable-id="${d.id}"
-        ${isComplete ? 'checked' : ''}
-        style="margin-right:12px;width:18px;height:18px;cursor:pointer;flex-shrink:0;"
-      />
-      <div class="project-main">
-        <div class="project-title" style="${isComplete ? 'text-decoration:line-through;opacity:0.6;' : ''}">${d.title}</div>
-        <div class="project-subtitle">
-          Project: ${d.projectName} • Requested: ${d.requestedDate}
-        </div>
-      </div>
-      <div class="project-metric">
-        <span>${
-          d.status === "complete"
-            ? "Complete"
-            : d.status === "in-progress"
-            ? "In Progress"
-            : "Not Started"
-        }</span>
-      </div>
-    `;
-    
-    // Handle checkbox clicks
-    const checkbox = item.querySelector('.deliverable-checkbox');
-    checkbox.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const checked = checkbox.checked;
-      d.status = checked ? "complete" : "not-started";
-      d.progressPercent = checked ? 100 : 0;
-      renderSubDeliverables();
-      if (activeDeliverableId === d.id) {
-        selectSubDeliverable(d.id);
+// Tab switching for subcontractor view - ensure DOM is ready
+function initSubcontractorTabs() {
+  document.querySelectorAll("[data-sub-tab]").forEach((tabEl) => {
+    tabEl.addEventListener("click", (e) => {
+      e.preventDefault();
+      const tabName = tabEl.dataset.subTab;
+      console.log("Switching to tab:", tabName);
+      
+      // Remove active from all tabs
+      document
+        .querySelectorAll("[data-sub-tab]")
+        .forEach((t) => t.classList.remove("active"));
+      
+      // Add active to clicked tab
+      tabEl.classList.add("active");
+      
+      // Hide all panels
+      document
+        .querySelectorAll("[id^='sub-panel-']")
+        .forEach((panel) => panel.classList.remove("active"));
+      
+      // Show selected panel
+      const panel = document.getElementById(`sub-panel-${tabName}`);
+      if (panel) {
+        panel.classList.add("active");
+        console.log("Activated panel:", `sub-panel-${tabName}`);
+      } else {
+        console.error("Panel not found:", `sub-panel-${tabName}`);
       }
     });
-    
-    item.addEventListener("click", (e) => {
-      // Don't navigate if clicking checkbox
-      if (e.target.closest('.deliverable-checkbox')) return;
-      selectSubDeliverable(d.id);
-    });
-    subDeliverableListEl.appendChild(item);
   });
 }
 
-function resetSubDetail() {
-  activeDeliverableId = null;
-  subDetailTitle.textContent = "Select a deliverable";
-  subDetailSubtitle.textContent =
-    "Request details and communication will appear here.";
-  subDetailBadge.style.display = "none";
-  subInfoGrid.innerHTML = "";
-  subProgressWrapper.innerHTML = "";
-  subChatBox.innerHTML = "";
+// Initialize tabs when DOM is ready
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initSubcontractorTabs);
+} else {
+  initSubcontractorTabs();
 }
-
-function selectSubDeliverable(delivId) {
-  activeDeliverableId = delivId;
-  document
-    .querySelectorAll("#sub-deliverable-list .project-item")
-    .forEach((el) => el.classList.remove("active"));
-  const activeEl = document.querySelector(
-    `#sub-deliverable-list .project-item[data-deliverable-id="${delivId}"]`
-  );
-  if (activeEl) activeEl.classList.add("active");
-
-  const d = subcontractorDeliverables.find((x) => x.id === delivId);
-  if (!d) return;
-
-  subDetailTitle.textContent = d.title;
-  subDetailSubtitle.textContent = `Project: ${d.projectName}`;
-  subDetailBadge.style.display = "inline-block";
-  subDetailBadge.textContent = `Requested: ${d.requestedDate}`;
-
-  renderSubInfo(d);
-  renderSubProgress(d);
-  renderSubComms(d);
-}
-
-function renderSubInfo(d) {
-  const sub = subcontractors.find((s) => s.id === d.subcontractorId);
-  const project = projects.find((p) => p.id === d.projectId);
-  subInfoGrid.innerHTML = `
-    <div class="info-field">
-      <label>Deliverable</label>
-      <input type="text" id="sub-deliv-title" value="${d.title}" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;" />
-    </div>
-    <div class="info-field">
-      <label>Subcontractor</label>
-      <span>${sub ? sub.name : d.subcontractorId}</span>
-    </div>
-    <div class="info-field">
-      <label>Project</label>
-      <input type="text" id="sub-deliv-project" value="${d.projectName}" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;" />
-    </div>
-    <div class="info-field">
-      <label>Requested Date</label>
-      <input type="date" id="sub-deliv-requested" value="${d.requestedDate}" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;" />
-    </div>
-    <div class="info-field">
-      <label>Due Date</label>
-      <input type="date" id="sub-deliv-due" value="${d.dueDate}" style="flex:1;padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;" />
-    </div>
-    <div class="info-field">
-      <label>Status</label>
-      <span>${d.status}</span>
-    </div>
-    <div style="margin-top:12px;">
-      <button id="sub-delete-deliv" style="padding:8px 16px;font-size:0.85rem;background:#d9534f;color:white;border:none;border-radius:4px;cursor:pointer;">Delete Deliverable</button>
-    </div>
-  `;
-  
-  // Add change handlers for editable fields
-  document.getElementById('sub-deliv-title').addEventListener('change', (e) => {
-    d.title = e.target.value;
-    renderSubDeliverables();
-    subDetailTitle.textContent = d.title;
-  });
-  
-  document.getElementById('sub-deliv-project').addEventListener('change', (e) => {
-    d.projectName = e.target.value;
-    renderSubDeliverables();
-    subDetailSubtitle.textContent = `Project: ${d.projectName}`;
-  });
-  
-  document.getElementById('sub-deliv-requested').addEventListener('change', (e) => {
-    d.requestedDate = e.target.value;
-    renderSubDeliverables();
-    subDetailBadge.textContent = `Requested: ${d.requestedDate}`;
-  });
-  
-  document.getElementById('sub-deliv-due').addEventListener('change', (e) => {
-    d.dueDate = e.target.value;
-  });
-  
-  // Delete handler
-  document.getElementById('sub-delete-deliv').addEventListener('click', () => {
-    if (confirm('Are you sure you want to delete this deliverable?')) {
-      const index = subcontractorDeliverables.findIndex(deliv => deliv.id === d.id);
-      if (index > -1) {
-        subcontractorDeliverables.splice(index, 1);
-        renderSubDeliverables();
-        resetSubDetail();
-      }
-    }
-  });
-}
-
-function renderSubProgress(d) {
-  subProgressWrapper.innerHTML = `
-    <div style="margin-top:6px;">
-      <label style="font-size:0.85rem;font-weight:500;margin-right:8px;">Update Status:</label>
-      <select id="sub-status-select" class="task-status" style="padding:6px 8px;font-size:0.85rem;">
-        <option value="not-started">Not Started</option>
-        <option value="in-progress">In Progress</option>
-        <option value="complete">Complete</option>
-      </select>
-    </div>
-  `;
-  const statusSelect = document.getElementById("sub-status-select");
-  statusSelect.value = d.status;
-
-  statusSelect.addEventListener("change", () => {
-    d.status = statusSelect.value;
-    d.progressPercent = d.status === "complete" ? 100 : d.status === "in-progress" ? 50 : 0;
-    renderSubDeliverables();
-  });
-}
-
-function renderSubComms(d) {
-  const id = d.id;
-  if (!localChats.subcontractor[id]) {
-    localChats.subcontractor[id] = [...(d.chats || [])];
-  }
-  const messages = localChats.subcontractor[id];
-  subChatBox.innerHTML = messages.length
-    ? messages
-        .map(
-          (m) => `
-      <div class="chat-message">
-        <div><strong>${m.from}</strong>: ${m.text}</div>
-        <div class="chat-meta">${m.timestamp}</div>
-      </div>
-    `
-        )
-        .join("")
-    : `<div class="empty-state">No communication yet for this deliverable.</div>`;
-}
-
-subChatSend.addEventListener("click", () => {
-  if (!activeDeliverableId || !subChatInput.value.trim()) return;
-  const id = activeDeliverableId;
-  const now = new Date();
-  const timestamp = now.toISOString().slice(0, 16).replace("T", " ");
-  localChats.subcontractor[id] = localChats.subcontractor[id] || [];
-  localChats.subcontractor[id].push({
-    from: "Subcontractor",
-    text: subChatInput.value.trim(),
-    timestamp,
-  });
-  subChatInput.value = "";
-  const d = subcontractorDeliverables.find((x) => x.id === id);
-  if (d) renderSubComms(d);
-});
-
-document.querySelectorAll("[data-sub-tab]").forEach((tabEl) => {
-  tabEl.addEventListener("click", () => {
-    const tabName = tabEl.dataset.subTab;
-    document
-      .querySelectorAll("[data-sub-tab]")
-      .forEach((t) => t.classList.remove("active"));
-    tabEl.classList.add("active");
-    document
-      .querySelectorAll("[id^='sub-panel-']")
-      .forEach((panel) => panel.classList.remove("active"));
-    document
-      .getElementById(`sub-panel-${tabName}`)
-      .classList.add("active");
-  });
-});
 
 // ===========================
 // TASK EDIT MODAL
@@ -4052,6 +5035,362 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 });
+
+// ===========================
+// EMPLOYEE CALENDAR MODAL
+// ===========================
+
+let currentCalendarEmployee = null;
+let currentCalendarWeekStart = null;
+
+function openEmployeeCalendar(employeeName) {
+  currentCalendarEmployee = employeeName;
+  
+  // Set to current week by default
+  const today = new Date();
+  const dayOfWeek = today.getDay();
+  const daysToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  currentCalendarWeekStart = new Date(today);
+  currentCalendarWeekStart.setDate(today.getDate() + daysToMonday);
+  currentCalendarWeekStart.setHours(0, 0, 0, 0);
+  
+  renderEmployeeCalendar();
+  
+  const modal = document.getElementById('employee-calendar-modal');
+  if (modal) {
+    modal.classList.remove('hidden');
+  }
+}
+
+function closeEmployeeCalendar() {
+  const modal = document.getElementById('employee-calendar-modal');
+  if (modal) {
+    modal.classList.add('hidden');
+  }
+  currentCalendarEmployee = null;
+  currentCalendarWeekStart = null;
+}
+
+function previousWeek() {
+  if (currentCalendarWeekStart) {
+    currentCalendarWeekStart.setDate(currentCalendarWeekStart.getDate() - 7);
+    renderEmployeeCalendar();
+  }
+}
+
+function nextWeek() {
+  if (currentCalendarWeekStart) {
+    currentCalendarWeekStart.setDate(currentCalendarWeekStart.getDate() + 7);
+    renderEmployeeCalendar();
+  }
+}
+
+function renderEmployeeCalendar() {
+  if (!currentCalendarEmployee || !currentCalendarWeekStart) return;
+  
+  // Update title
+  const titleEl = document.getElementById('employee-calendar-title');
+  const subtitleEl = document.getElementById('employee-calendar-subtitle');
+  const weekTitleEl = document.getElementById('calendar-week-title');
+  
+  if (titleEl) titleEl.textContent = `${currentCalendarEmployee}'s Schedule`;
+  
+  // Format week range
+  const weekEnd = new Date(currentCalendarWeekStart);
+  weekEnd.setDate(weekEnd.getDate() + 6);
+  const weekRange = `${currentCalendarWeekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} - ${weekEnd.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
+  
+  if (weekTitleEl) weekTitleEl.textContent = weekRange;
+  if (subtitleEl) subtitleEl.textContent = `Week of ${currentCalendarWeekStart.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}`;
+  
+  // Find employee by name (matching capacity tracking employee name)
+  const employee = employees.find(e => e.name === currentCalendarEmployee);
+  if (!employee) {
+    // If not found, show message
+    const gridEl = document.getElementById('employee-calendar-grid');
+    if (gridEl) {
+      gridEl.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);">Employee "${currentCalendarEmployee}" not found in system.</div>`;
+    }
+    return;
+  }
+  
+  // Get all tasks assigned to this employee from Team Tasks
+  const employeeTasks = [];
+  projects.forEach(project => {
+    (project.tasks || []).forEach(task => {
+      if (task.assigneeId === employee.id) {
+        employeeTasks.push({
+          ...task,
+          projectName: project.title || project.name,
+          projectId: project.id
+        });
+      }
+    });
+  });
+  
+  // Build calendar grid
+  const gridEl = document.getElementById('employee-calendar-grid');
+  if (!gridEl) return;
+  
+  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  const hours = Array.from({ length: 9 }, (_, i) => i + 8); // 8 AM to 4 PM
+  
+  let html = '<table style="width:100%;border-collapse:collapse;background:white;font-size:0.85rem;">';
+  
+  // Header row with days
+  html += '<thead><tr style="background:#e9ecef;">';
+  html += '<th style="padding:8px;border:1px solid #dee2e6;text-align:center;width:80px;">Time</th>';
+  days.forEach((day, idx) => {
+    const date = new Date(currentCalendarWeekStart);
+    date.setDate(date.getDate() + idx);
+    html += `<th style="padding:8px;border:1px solid #dee2e6;text-align:center;">
+      ${day}<br>
+      <span style="font-weight:normal;font-size:0.8rem;color:var(--text-muted);">
+        ${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+      </span>
+    </th>`;
+  });
+  html += '</tr></thead><tbody>';
+  
+  // Hour rows
+  hours.forEach(hour => {
+    html += '<tr>';
+    html += `<td style="padding:8px;border:1px solid #dee2e6;text-align:center;font-weight:600;background:#f8f9fa;">
+      ${hour}:00
+    </td>`;
+    
+    // Each day column
+    days.forEach((day, dayIdx) => {
+      const cellDate = new Date(currentCalendarWeekStart);
+      cellDate.setDate(cellDate.getDate() + dayIdx);
+      
+      // Find tasks for this day and hour
+      const tasksForCell = employeeTasks.filter(task => {
+        if (!task.due) return false;
+        const dueDate = new Date(task.due);
+        return dueDate.toDateString() === cellDate.toDateString();
+      });
+      
+      let cellContent = '';
+      if (tasksForCell.length > 0 && hour === 9) { // Show tasks at 9 AM slot for simplicity
+        tasksForCell.forEach(task => {
+          // Map task status from team tasks to colors
+          const statusColors = {
+            'complete': '#28a745',
+            'started': '#ffc107',
+            'not-started': '#6c757d',
+            'pending': '#6c757d'
+          };
+          const statusLabels = {
+            'complete': '✓ Complete',
+            'started': '▶ Started',
+            'not-started': '○ Not Started',
+            'pending': '○ Pending'
+          };
+          const color = statusColors[task.status] || '#6c757d';
+          const statusLabel = statusLabels[task.status] || task.status;
+          
+          cellContent += `
+            <div style="background:${color};color:white;padding:6px;margin:2px 0;border-radius:4px;font-size:0.75rem;box-shadow:0 1px 3px rgba(0,0,0,0.2);">
+              <div style="font-weight:600;margin-bottom:2px;">${task.title}</div>
+              <div style="opacity:0.9;font-size:0.7rem;">${task.projectName}</div>
+              <div style="opacity:0.85;font-size:0.7rem;margin-top:2px;">${statusLabel}</div>
+            </div>
+          `;
+        });
+      }
+      
+      html += `<td style="padding:4px;border:1px solid #dee2e6;vertical-align:top;min-height:60px;background:${cellContent ? '#f8f9fa' : 'white'};">
+        ${cellContent}
+      </td>`;
+    });
+    
+    html += '</tr>';
+  });
+  
+  html += '</tbody></table>';
+  
+  // Summary
+  const totalHours = employeeTasks.reduce((sum, task) => sum + (task.hours || 8), 0);
+  html += `
+    <div style="margin-top:16px;padding:12px;background:#f8f9fa;border-radius:4px;">
+      <strong>Summary:</strong> ${employeeTasks.length} task(s) assigned | ${totalHours} total hours
+    </div>
+  `;
+  
+  gridEl.innerHTML = html;
+}
+
+// Make functions global
+window.openEmployeeCalendar = openEmployeeCalendar;
+window.closeEmployeeCalendar = closeEmployeeCalendar;
+window.previousWeek = previousWeek;
+window.nextWeek = nextWeek;
+
+// ===========================
+// ADMIN VIEW LOGIC
+// ===========================
+function initAdminView() {
+  const createBtn = document.getElementById('admin-create-user-btn');
+  const usernameInput = document.getElementById('admin-username');
+  const passwordInput = document.getElementById('admin-password');
+  const fullNameInput = document.getElementById('admin-fullname');
+  const emailInput = document.getElementById('admin-email');
+  const roleSelect = document.getElementById('admin-role');
+  const userIdInput = document.getElementById('admin-userid');
+  
+  if (!createBtn) return;
+  
+  // Load existing users
+  loadAdminUsers();
+  
+  // Create user handler
+  createBtn.addEventListener('click', async () => {
+    const username = usernameInput.value.trim();
+    const password = passwordInput.value.trim();
+    const fullName = fullNameInput.value.trim();
+    const email = emailInput.value.trim();
+    const role = roleSelect.value;
+    const userId = userIdInput.value.trim() || username;
+    
+    if (!username || !password || !role) {
+      alert('Username, password, and role are required');
+      return;
+    }
+    
+    try {
+      const response = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username,
+          password,
+          role,
+          email,
+          fullName,
+          userId
+        })
+      });
+      
+      const data = await response.json();
+      
+      if (data.success) {
+        alert(`User created successfully!\n\nUsername: ${data.user.username}\nRole: ${data.user.role}\nUser ID: ${data.user.user_id}`);
+        // Clear form
+        usernameInput.value = '';
+        passwordInput.value = '';
+        fullNameInput.value = '';
+        emailInput.value = '';
+        roleSelect.value = '';
+        userIdInput.value = '';
+        // Reload users table
+        loadAdminUsers();
+        
+        // If a client or subcontractor was created, refresh bootstrap to update dropdowns
+        if (data.user.role === 'client' || data.user.role === 'subcontractor') {
+          console.log(`New ${data.user.role} created, refreshing data...`);
+          // Refresh bootstrap data to get updated clients/subcontractors arrays
+          fetch('/api/bootstrap')
+            .then(res => res.json())
+            .then(bootstrapData => {
+              if (bootstrapData.clients) {
+                clients = bootstrapData.clients;
+                console.log('Clients list updated:', clients);
+              }
+              if (bootstrapData.subcontractors) {
+                subcontractors = bootstrapData.subcontractors;
+                console.log('Subcontractors list updated:', subcontractors);
+              }
+            })
+            .catch(err => console.error('Error refreshing bootstrap:', err));
+        }
+      } else {
+        alert('Error: ' + (data.error || 'Failed to create user'));
+      }
+    } catch (err) {
+      console.error('Error creating user:', err);
+      alert('Failed to create user. Please try again.');
+    }
+  });
+}
+
+async function loadAdminUsers() {
+  const tbody = document.getElementById('admin-users-tbody');
+  if (!tbody) return;
+  
+  try {
+    const response = await fetch('/api/admin/users');
+    const data = await response.json();
+    
+    tbody.innerHTML = '';
+    
+    if (data.users && data.users.length > 0) {
+      data.users.forEach(user => {
+        const row = document.createElement('tr');
+        row.style.borderBottom = '1px solid #eee';
+        
+        const roleColor = {
+          'admin': '#9c27b0',
+          'employee': '#2196F3',
+          'client': '#4CAF50',
+          'subcontractor': '#FF9800'
+        }[user.role] || '#666';
+        
+        row.innerHTML = `
+          <td style="padding:12px;">${user.username}</td>
+          <td style="padding:12px;">${user.full_name || '-'}</td>
+          <td style="padding:12px;">${user.email || '-'}</td>
+          <td style="padding:12px;">
+            <span style="padding:4px 8px;border-radius:4px;font-size:0.85rem;font-weight:500;background:${roleColor};color:white;">
+              ${user.role.toUpperCase()}
+            </span>
+          </td>
+          <td style="padding:12px;">${user.user_id || '-'}</td>
+          <td style="padding:12px;">
+            ${user.role !== 'admin' ? `<button class="delete-user-btn" data-user-id="${user.id}" data-username="${user.username}" style="padding:6px 12px;background:#d9534f;color:white;border:none;border-radius:4px;cursor:pointer;font-size:0.85rem;">Delete</button>` : '<span style="color:#999;">-</span>'}
+          </td>
+        `;
+        
+        tbody.appendChild(row);
+      });
+      
+      // Add delete handlers
+      tbody.querySelectorAll('.delete-user-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const userId = btn.dataset.userId;
+          const username = btn.dataset.username;
+          
+          if (!confirm(`Are you sure you want to delete user "${username}"? This cannot be undone.`)) {
+            return;
+          }
+          
+          try {
+            const response = await fetch(`/api/admin/users/${userId}`, {
+              method: 'DELETE'
+            });
+            
+            const data = await response.json();
+            
+            if (data.success) {
+              alert(`User "${username}" deleted successfully`);
+              loadAdminUsers();
+            } else {
+              alert('Error: ' + (data.error || 'Failed to delete user'));
+            }
+          } catch (err) {
+            console.error('Error deleting user:', err);
+            alert('Failed to delete user. Please try again.');
+          }
+        });
+      });
+    } else {
+      tbody.innerHTML = '<tr><td colspan="6" style="padding:20px;text-align:center;color:#999;">No users found</td></tr>';
+    }
+  } catch (err) {
+    console.error('Error loading users:', err);
+    tbody.innerHTML = '<tr><td colspan="6" style="padding:20px;text-align:center;color:#d9534f;">Error loading users</td></tr>';
+  }
+}
 
 // ===========================
 // INIT

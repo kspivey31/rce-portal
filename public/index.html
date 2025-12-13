@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>RCE OpsGrid</title>
+  <title>OpsGrid</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -13,7 +13,7 @@
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center;">
         <!-- Left side: Welcome info -->
         <div>
-          <h1 style="font-size:2.2rem;margin-bottom:16px;color:var(--primary);">Roberts Civil Engineering</h1>
+          <h1 style="font-size:2.2rem;margin-bottom:16px;color:var(--primary);">Company Name Here</h1>
           <p style="font-size:1.1rem;color:var(--text-muted);margin-bottom:32px;line-height:1.6;">
             The One-Stop Shop for Project Management, Client Collaboration, and Team Coordination
           </p>
@@ -61,27 +61,22 @@
         
         <!-- Right side: Login form -->
         <div>
-          <div style="background:white;padding:32px;border-radius:12px;box-shadow:var(--shadow-soft);border:1px solid var(--border);">
-            <h2 style="margin-top:0;text-align:center;color:var(--primary);">Sign In</h2>
+          <div style="background:white;padding:64px;border-radius:12px;box-shadow:var(--shadow-soft);border:1px solid var(--border);min-width:400px;">
+            <h2 style="margin-top:0;text-align:center;color:var(--primary);font-size:2rem;margin-bottom:40px;">Sign In</h2>
             
             <form id="login-form">
-              <label for="login-email" style="display:block;margin-bottom:4px;font-weight:500;">Email</label>
-              <input type="email" id="login-email" required placeholder="you@example.com" style="width:100%;margin-bottom:16px;padding:10px;border:1px solid var(--border);border-radius:6px;font-size:0.95rem;" />
+              <label for="login-username" style="display:block;margin-bottom:8px;font-weight:500;font-size:1rem;">Username</label>
+              <input type="text" id="login-username" required placeholder="username" style="width:100%;margin-bottom:32px;padding:16px;border:1px solid var(--border);border-radius:6px;font-size:1.05rem;" />
 
-              <label for="login-password" style="display:block;margin-bottom:4px;font-weight:500;">Password</label>
-              <input type="password" id="login-password" required placeholder="••••••••" style="width:100%;margin-bottom:20px;padding:10px;border:1px solid var(--border);border-radius:6px;font-size:0.95rem;" />
+              <label for="login-password" style="display:block;margin-bottom:8px;font-weight:500;font-size:1rem;">Password</label>
+              <input type="password" id="login-password" required placeholder="••••••••" style="width:100%;margin-bottom:32px;padding:16px;border:1px solid var(--border);border-radius:6px;font-size:1.05rem;" />
 
-              <button type="submit" id="login-submit" style="width:100%;padding:12px;background:var(--primary);color:white;border:none;border-radius:6px;font-size:0.95rem;font-weight:600;cursor:pointer;margin-bottom:12px;">Log In</button>
-              <div id="login-error" style="text-align:center;color:#d9534f;font-size:0.85rem;min-height:20px;"></div>
+              <button type="submit" id="login-submit" style="width:100%;padding:16px;background:var(--primary);color:white;border:none;border-radius:6px;font-size:1.05rem;font-weight:600;cursor:pointer;margin-bottom:16px;">Log In</button>
+              <div id="login-error" style="text-align:center;color:#d9534f;font-size:0.95rem;min-height:24px;"></div>
             </form>
 
-            <div style="margin-top:24px;padding-top:20px;border-top:1px solid var(--border);">
-              <p style="font-size:0.85rem;font-weight:600;margin:0 0 12px 0;">Demo Accounts:</p>
-              <ul style="margin:0;padding-left:20px;font-size:0.8rem;line-height:1.8;color:var(--text-muted);">
-                <li><strong>Employee:</strong><br/>employee@rce.com / employee123</li>
-                <li><strong>Client:</strong><br/>oakridge.client@example.com / client123</li>
-                <li><strong>Subcontractor:</strong><br/>survco@example.com / sub123</li>
-              </ul>
+            <div style="margin-top:32px;padding-top:24px;border-top:1px solid var(--border);">
+              <p style="font-size:0.95rem;font-weight:600;margin:0;text-align:center;color:var(--text-muted);">Contact your administrator for login credentials.</p>
             </div>
           </div>
         </div>
@@ -123,6 +118,10 @@
           <span class="nav-icon">✓</span>
           <span>My Tasks</span>
         </button>
+        <button class="nav-item" id="btn-capacity">
+          <span class="nav-icon">📊</span>
+          <span>Capacity Tracking</span>
+        </button>
         <button class="nav-item secondary" id="btn-client">
           <span class="nav-icon">👤</span>
           <span>Client View</span>
@@ -152,6 +151,56 @@
           <div class="kanban-board" id="dashboard-kanban-board"></div>
           <div id="dashboard-board-controls" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;"></div>
         </div>
+      </section>
+
+      <!-- CAPACITY TRACKING VIEW (Employee only) -->
+      <section id="capacity-view" class="view">
+        <div class="view-title">Capacity Tracking – Team Utilization</div>
+        <div style="margin-bottom:20px;">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+            <label style="font-weight:600;font-size:0.95rem;">Week of:</label>
+            <input type="text" id="capacity-week-input" placeholder="e.g., Dec 9, 2025" style="padding:8px 12px;font-size:0.9rem;border:1px solid #ccc;border-radius:4px;width:200px;" />
+          </div>
+          <p style="color:var(--text-muted);font-size:0.9rem;">Track team capacity based on 40-hour work weeks. Hours are calculated from assigned tasks across all active projects.</p>
+        </div>
+
+        <!-- Active Projects & Phases Table -->
+        <div style="background:#f8f9fa;border:1px solid #dee2e6;border-radius:8px;padding:20px;margin-bottom:24px;">
+          <h3 style="margin:0 0 16px 0;font-size:1.1rem;color:var(--text);">Active Projects & Phases</h3>
+          <table style="width:100%;border-collapse:collapse;background:white;border-radius:4px;overflow:hidden;">
+            <thead>
+              <tr style="background:#e9ecef;">
+                <th style="padding:12px;text-align:left;font-weight:600;border-bottom:2px solid #dee2e6;">Project</th>
+                <th style="padding:12px;text-align:left;font-weight:600;border-bottom:2px solid #dee2e6;">Phase</th>
+                <th style="padding:12px;text-align:center;font-weight:600;border-bottom:2px solid #dee2e6;">Start Date</th>
+                <th style="padding:12px;text-align:center;font-weight:600;border-bottom:2px solid #dee2e6;">End Date</th>
+                <th style="padding:12px;text-align:center;font-weight:600;border-bottom:2px solid #dee2e6;">Duration</th>
+                <th style="padding:12px;text-align:center;font-weight:600;border-bottom:2px solid #dee2e6;">Status</th>
+              </tr>
+            </thead>
+            <tbody id="active-projects-phases-body"></tbody>
+          </table>
+        </div>
+
+        <!-- Project Timeline Visual -->
+        <div style="background:#f8f9fa;border:1px solid #dee2e6;border-radius:8px;padding:20px;margin-bottom:24px;">
+          <h3 style="margin:0 0 16px 0;font-size:1.1rem;color:var(--text);">Project Timeline Chart</h3>
+          <div id="project-timeline-chart" style="min-height:200px;"></div>
+        </div>
+
+        <table class="capacity-table">
+          <thead>
+            <tr>
+              <th>Employee Name</th>
+              <th>Weekly Total Hours</th>
+              <th>Weekly Billable Hours</th>
+              <th>Weekly Non-Billable Hours</th>
+              <th>Utilization %</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="capacity-table-body"></tbody>
+        </table>
       </section>
 
       <!-- PROPOSALS VIEW -->
@@ -193,15 +242,18 @@
           <section class="project-list">
             <h2 style="margin-bottom:12px;">Your Team's Projects</h2>
             <div class="project-list-header">
-              <div style="display:flex;align-items:center;gap:12px;">
-                <input type="text" id="emp-project-search" placeholder="Search projects..." style="padding:6px 12px;font-size:0.85rem;border:1px solid #ccc;border-radius:4px;width:200px;" />
-                <select id="emp-project-status-filter" style="padding:6px 8px;font-size:0.85rem;">
-                  <option value="">All Statuses</option>
-                  <option value="active">Active</option>
-                  <option value="completed">Completed</option>
-                  <option value="on-hold">On Hold</option>
-                </select>
-                <small id="emp-project-count"></small>
+              <div style="display:flex;align-items:center;gap:12px;justify-content:space-between;">
+                <div style="display:flex;align-items:center;gap:12px;">
+                  <input type="text" id="emp-project-search" placeholder="Search projects..." style="padding:6px 12px;font-size:0.85rem;border:1px solid #ccc;border-radius:4px;width:200px;" />
+                  <select id="emp-project-status-filter" style="padding:6px 8px;font-size:0.85rem;">
+                    <option value="">All Statuses</option>
+                    <option value="active">Active</option>
+                    <option value="completed">Completed</option>
+                    <option value="on-hold">On Hold</option>
+                  </select>
+                  <small id="emp-project-count"></small>
+                </div>
+                <button id="emp-add-project-btn" style="padding:8px 16px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;font-size:0.85rem;white-space:nowrap;">+ Add Project</button>
               </div>
             </div>
             <div class="project-items" id="emp-project-list"></div>
@@ -267,17 +319,53 @@
             <div class="tab-panel" id="emp-panel-tracker">
               <div class="empty-state" id="emp-tracker-empty">Tracker will populate from task statuses.</div>
               <div id="emp-tracker-content" style="display:none;">
-                <div style="font-size:0.8rem;margin-bottom:4px;">
-                  Phase summary bubbles are auto-generated from project phase tasking:
+                <div style="font-size:0.8rem;margin-bottom:12px;">
+                  Phase summary is auto-generated from project phase tasking:
                   <span class="tag">Red = Not Started</span>
                   <span class="tag">Yellow = In Progress</span>
                   <span class="tag">Green = Complete</span>
                 </div>
-                <div class="phase-bubbles" id="emp-phase-bubbles"></div>
+                <table class="phase-tracker-table">
+                  <thead>
+                    <tr>
+                      <th>Phase Title</th>
+                      <th>Progress Status</th>
+                      <th>Tasks Complete</th>
+                    </tr>
+                  </thead>
+                  <tbody id="emp-phase-tracker-body"></tbody>
+                </table>
               </div>
             </div>
 
             <div class="tab-panel" id="emp-panel-subcomms">
+              <div style="margin-bottom:20px;padding:16px;background:#f8f9fa;border-radius:8px;">
+                <h3 style="margin-top:0;margin-bottom:12px;">Create Subcontractor Request</h3>
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                  <div>
+                    <label style="display:block;margin-bottom:4px;font-weight:500;font-size:0.9rem;">Subcontractor</label>
+                    <select id="emp-sub-request-contractor" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;">
+                      <option value="">Select subcontractor...</option>
+                      <option value="surveyco">SurveyCo, LLC</option>
+                      <option value="erosion">ErosionGuard Services</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style="display:block;margin-bottom:4px;font-weight:500;font-size:0.9rem;">Request Title</label>
+                    <input id="emp-sub-request-title" type="text" placeholder="E.g., Boundary Survey" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;" />
+                  </div>
+                  <div>
+                    <label style="display:block;margin-bottom:4px;font-weight:500;font-size:0.9rem;">Due Date</label>
+                    <input id="emp-sub-request-due" type="date" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;" />
+                  </div>
+                  <button id="emp-sub-create-request-btn" style="padding:10px 16px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;font-weight:600;">Send Request to Subcontractor</button>
+                </div>
+              </div>
+              
+              <!-- Acknowledged Requests Section -->
+              <div id="emp-acknowledged-requests" style="margin-bottom:20px;"></div>
+              
+              <h3 style="margin-bottom:12px;">Messages</h3>
               <div class="chat-box" id="emp-sub-chat"></div>
               <div class="chat-input-row">
                 <input id="emp-sub-input" type="text" class="small-input" placeholder="Type a note to subcontractor…" />
@@ -361,54 +449,131 @@
 
       <!-- SUBCONTRACTOR VIEW -->
       <section id="subcontractor-view" class="view">
-        <div class="view-title">Subcontractor Only – Deliverables & Communication</div>
+        <div class="view-title">Subcontractor Only – Projects & Communication</div>
 
         <div class="layout">
           <section class="project-list">
             <div class="project-list-header">
-              <h2>Your Deliverables</h2>
+              <h2>Your Projects</h2>
               <div style="display:flex;align-items:center;gap:12px;">
-                <button id="sub-add-deliverable-btn" style="padding:6px 12px;font-size:0.85rem;">+ New Deliverable</button>
-                <small id="sub-deliverable-count"></small>
+                <small id="sub-project-count"></small>
               </div>
             </div>
-            <div class="project-items" id="sub-deliverable-list"></div>
+            <div class="project-items" id="sub-project-list"></div>
           </section>
 
           <section class="detail-card">
             <div class="detail-header">
               <div class="detail-title">
-                <h2 id="sub-detail-title">Select a deliverable</h2>
-                <span id="sub-detail-subtitle">Request details and communication will appear here.</span>
+                <h2 id="sub-detail-title">Select a project</h2>
+                <span id="sub-detail-subtitle">Project details and communication will appear here.</span>
               </div>
               <div class="detail-badge" id="sub-detail-badge" style="display:none;"></div>
             </div>
 
             <div class="tabs">
-              <div class="tab active" data-sub-tab="info">Deliverable Info</div>
-              <div class="tab" data-sub-tab="progress">Progress</div>
-              <div class="tab" data-sub-tab="comms">Communication</div>
+              <div class="tab active" data-sub-tab="info">Project Info</div>
+              <div class="tab" data-sub-tab="deliverables">Deliverables Requested</div>
+              <div class="tab" data-sub-tab="comms">Communication with RCE</div>
             </div>
 
             <div class="tab-panel active" id="sub-panel-info">
               <div class="info-grid" id="sub-info-grid"></div>
-              <div style="margin-top:6px;font-size:0.78rem;">
-                In production, you can add an upload control here for signed/sealed drawings, reports, etc.
-              </div>
             </div>
 
-            <div class="tab-panel" id="sub-panel-progress">
-              <div id="sub-progress-wrapper"></div>
+            <div class="tab-panel" id="sub-panel-deliverables">
+              <div style="margin-bottom:16px;">
+                <h3 style="margin-top:0;margin-bottom:12px;">Deliverables Checklist</h3>
+                <div id="sub-deliverables-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+                <div style="margin-top:12px;">
+                  <input type="text" id="sub-new-deliverable-input" placeholder="Add new deliverable..." style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;" />
+                  <button id="sub-add-deliverable-item-btn" style="margin-top:8px;padding:8px 16px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;font-size:0.85rem;">+ Add Deliverable</button>
+                </div>
+              </div>
             </div>
 
             <div class="tab-panel" id="sub-panel-comms">
               <div class="chat-box" id="sub-chat-box"></div>
               <div class="chat-input-row">
-                <input id="sub-chat-input" type="text" class="small-input" placeholder="Send an update to RCE…" />
+                <input id="sub-chat-input" type="text" class="small-input" placeholder="Send a message to RCE…" />
                 <button id="sub-chat-send" style="font-size:0.75rem;">Send</button>
               </div>
             </div>
           </section>
+        </div>
+      </section>
+
+      <!-- ADMIN VIEW -->
+      <section id="admin-view" class="view">
+        <div class="view-title">Administrator – User Management</div>
+
+        <div style="max-width:1200px;margin:0 auto;padding:24px;">
+          <div style="background:white;border-radius:8px;padding:24px;box-shadow:0 1px 3px rgba(0,0,0,0.1);margin-bottom:24px;">
+            <h2 style="margin:0 0 16px 0;font-size:1.4rem;">Create New User</h2>
+            
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+              <div>
+                <label style="display:block;margin-bottom:4px;font-weight:500;font-size:0.9rem;">Username</label>
+                <input id="admin-username" type="text" placeholder="username" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;" />
+              </div>
+              
+              <div>
+                <label style="display:block;margin-bottom:4px;font-weight:500;font-size:0.9rem;">Password</label>
+                <input id="admin-password" type="password" placeholder="password" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;" />
+              </div>
+              
+              <div>
+                <label style="display:block;margin-bottom:4px;font-weight:500;font-size:0.9rem;">Full Name</label>
+                <input id="admin-fullname" type="text" placeholder="Full Name" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;" />
+              </div>
+              
+              <div>
+                <label style="display:block;margin-bottom:4px;font-weight:500;font-size:0.9rem;">Email</label>
+                <input id="admin-email" type="email" placeholder="email@example.com" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;" />
+              </div>
+              
+              <div>
+                <label style="display:block;margin-bottom:4px;font-weight:500;font-size:0.9rem;">Role</label>
+                <select id="admin-role" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;">
+                  <option value="">Select Role...</option>
+                  <option value="employee">Employee</option>
+                  <option value="client">Client</option>
+                  <option value="subcontractor">Subcontractor</option>
+                  <option value="admin">Administrator</option>
+                </select>
+              </div>
+              
+              <div>
+                <label style="display:block;margin-bottom:4px;font-weight:500;font-size:0.9rem;">User ID (optional)</label>
+                <input id="admin-userid" type="text" placeholder="Leave blank for auto-generate" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;" />
+                <small style="color:var(--text-muted);font-size:0.75rem;">Used for linking to clients/subcontractors</small>
+              </div>
+            </div>
+            
+            <button id="admin-create-user-btn" style="padding:10px 20px;background:var(--primary);color:white;border:none;border-radius:4px;font-weight:500;cursor:pointer;">Create User</button>
+          </div>
+          
+          <div style="background:white;border-radius:8px;padding:24px;box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+            <h2 style="margin:0 0 16px 0;font-size:1.4rem;">Existing Users</h2>
+            
+            <div style="overflow-x:auto;">
+              <table id="admin-users-table" style="width:100%;border-collapse:collapse;">
+                <thead>
+                  <tr style="background:#f5f5f5;text-align:left;">
+                    <th style="padding:12px;border-bottom:2px solid #ddd;">Username</th>
+                    <th style="padding:12px;border-bottom:2px solid #ddd;">Full Name</th>
+                    <th style="padding:12px;border-bottom:2px solid #ddd;">Email</th>
+                    <th style="padding:12px;border-bottom:2px solid #ddd;">Role</th>
+                    <th style="padding:12px;border-bottom:2px solid #ddd;">User ID</th>
+                    <th style="padding:12px;border-bottom:2px solid #ddd;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-users-tbody">
+                  <!-- Users will be loaded here -->
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
     </main>
@@ -455,6 +620,30 @@
     <div style="text-align:right;margin-top:16px;">
       <button id="task-edit-cancel" style="padding:8px 16px;margin-right:8px;">Cancel</button>
       <button id="task-edit-save" style="padding:8px 16px;">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Employee Calendar Modal -->
+<div id="employee-calendar-modal" class="modal hidden">
+  <div class="modal-backdrop"></div>
+  <div class="modal-dialog" style="max-width:900px;width:90%;">
+    <button class="modal-close" onclick="closeEmployeeCalendar()" aria-label="Close">×</button>
+    <h2 id="employee-calendar-title" style="margin:0 0 8px 0;font-size:1.4rem;">Employee Schedule</h2>
+    <p id="employee-calendar-subtitle" style="color:var(--text-muted);margin:0 0 20px 0;font-size:0.9rem;"></p>
+    
+    <!-- Calendar Navigation -->
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding-bottom:12px;border-bottom:2px solid #dee2e6;">
+      <button onclick="previousWeek()" style="padding:8px 16px;background:#6c757d;color:white;border:none;border-radius:4px;cursor:pointer;">◀ Previous Week</button>
+      <h3 id="calendar-week-title" style="margin:0;font-size:1.1rem;"></h3>
+      <button onclick="nextWeek()" style="padding:8px 16px;background:#6c757d;color:white;border:none;border-radius:4px;cursor:pointer;">Next Week ▶</button>
+    </div>
+    
+    <!-- Calendar Grid -->
+    <div id="employee-calendar-grid" style="overflow-x:auto;"></div>
+    
+    <div style="text-align:right;margin-top:20px;">
+      <button onclick="closeEmployeeCalendar()" style="padding:10px 20px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;">Close</button>
     </div>
   </div>
 </div>

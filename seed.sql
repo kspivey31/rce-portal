@@ -22,7 +22,8 @@ INSERT INTO employees (id, name) VALUES
 -- Insert Clients
 INSERT INTO clients (id, name) VALUES
   ('oakridge', 'Oakridge Development, LLC'),
-  ('survco', 'Survco, Inc.');
+  ('survco', 'Survco, Inc.'),
+  ('joshuaallen', 'Joshua Allen');
 
 -- Insert Subcontractors
 INSERT INTO subcontractors (id, name) VALUES
@@ -47,6 +48,8 @@ INSERT INTO tasks (project_id, title, phase, status, assignee_id, due_date) VALU
 INSERT INTO user_credentials (email, password, user_type, user_id) VALUES
   ('employee@rce.com', 'emp123', 'employee', 'brian'),
   ('oakridge.client@example.com', 'client123', 'client', 'oakridge'),
+  ('survco.client@example.com', 'client123', 'client', 'survco'),
+  ('joshuaallen@example.com', 'client123', 'client', 'joshuaallen'),
   ('survco@example.com', 'sub123', 'subcontractor', 'survco');
 
 -- Insert Subcontractor Deliverables
