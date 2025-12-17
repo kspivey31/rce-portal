@@ -29,10 +29,16 @@ module.exports = function(app, pool) {
   console.log("✓ api-routes.js loaded:", process.env.NODE_ENV);
 
   // --- API to get all active project managers for dropdowns (full_name and id) ---
+  // --- API to get all active project managers for dropdowns (full_name and id) using normalized roles ---
   app.get("/api/project-managers", async (req, res) => {
     try {
       const result = await pool.query(
-        "SELECT id, full_name FROM users WHERE role = 'pm' AND is_active = TRUE ORDER BY full_name"
+        `SELECT u.id, u.full_name
+         FROM users u
+         JOIN user_roles ur ON u.user_id = ur.user_id
+         JOIN roles r ON ur.role_id = r.id
+         WHERE r.name = 'pm' AND u.is_active = TRUE
+         ORDER BY u.full_name`
       );
       res.json({ projectManagers: result.rows });
     } catch (err) {
@@ -314,8 +320,7 @@ app.get("/api/me", (req, res) => {
           projectsResult = await pool.query(
             `SELECT p.*, u.full_name AS pm_name
              FROM projects p
-             LEFT JOIN users u
-               ON (p.pm_user_id = u.user_id OR p.pm_user_id = u.id::text)
+             LEFT JOIN users u ON p.pm_user_id = u.user_id
              ORDER BY p.name`
           );
         } else if (user.role === 'subcontractor') {
@@ -323,12 +328,12 @@ app.get("/api/me", (req, res) => {
           projectsResult = await pool.query(
             `SELECT DISTINCT p.*, u.full_name AS pm_name
              FROM projects p
-             LEFT JOIN users u ON p.pm_user_id::int = u.id
+             LEFT JOIN users u ON p.pm_user_id = u.user_id
              WHERE p.id IN (
                SELECT project_id FROM subcontractor_deliverables WHERE subcontractor_id = $1
              )
              ORDER BY p.name`,
-            [user.id]
+            [user.user_id]
           );
           // Fetch deliverables for this subcontractor
           const deliverablesResult = await pool.query(
@@ -350,22 +355,22 @@ app.get("/api/me", (req, res) => {
           projectsResult = await pool.query(
             `SELECT p.*, u.full_name AS pm_name
              FROM projects p
-             LEFT JOIN users u ON p.pm_user_id::int = u.id
+             LEFT JOIN users u ON p.pm_user_id = u.user_id
              WHERE p.id IN (
                SELECT project_id FROM project_team_members WHERE user_id = $1
              )
              ORDER BY p.name`,
-            [user.id]
+            [user.user_id]
           );
         } else if (user.role === 'client') {
           // Only show projects assigned to this client
           projectsResult = await pool.query(
             `SELECT p.*, u.full_name AS pm_name
              FROM projects p
-             LEFT JOIN users u ON p.pm_user_id::int = u.id
+             LEFT JOIN users u ON p.pm_user_id = u.user_id
              WHERE p.client_user_id = $1
              ORDER BY p.name`,
-            [user.id]
+            [user.user_id]
           );
         } else {
           // Other roles: return empty or customize as needed
