@@ -197,7 +197,8 @@ async function checkAuthAndInit() {
     }
     currentUser = data.user;
     currentUserRole = data.user.role;
-    await loadBootstrap();
+
+  await loadBootstrap();
     
     // Request notification permission
     requestNotificationPermission();
@@ -207,7 +208,6 @@ async function checkAuthAndInit() {
     portalShell.style.display = "none";
   }
 }
-
 async function loadBootstrap() {
   ensureEmpProjectDomRefs();
 
@@ -217,9 +217,10 @@ async function loadBootstrap() {
     return;
   }
   const data = await res.json();
-  currentUserRole = data.role;
+  currentUserRole = data.user?.role;
 
   employees = data.employees || [];
+  window.employeesData = employees; // Store for modal access
   clients = data.clients || [];
   subcontractors = data.subcontractors || [];
   projects = data.projects || [];
@@ -239,6 +240,12 @@ async function loadBootstrap() {
     }
     showView("employee");
     // Show welcome page on login, user can click to navigate
+  } else if (currentUserRole === "pm") {
+    renderPMProjects();
+    if (projects.filter(p => p.pmId === currentUser.user_id).length > 0) {
+      selectPMProject(projects.filter(p => p.pmId === currentUser.user_id)[0].id);
+    }
+    showView("pm");
   } else if (currentUserRole === "client") {
     initClientView();
     renderClientProjectList();
@@ -280,7 +287,32 @@ loginForm.addEventListener("submit", async (e) => {
     // Set current user and role from response
     currentUser = data.user;
     currentUserRole = data.user.role;
-    
+    window.currentUserRole = currentUserRole;
+    console.log('currentUserRole:', currentUserRole);
+    console.log('emp-add-project-btn display:', document.getElementById('emp-add-project-btn')?.style.display);
+    console.log('pm-add-project-btn display:', document.getElementById('pm-add-project-btn')?.style.display);
+
+    // Show/hide and hook up Add Project buttons for employee and PM
+    const empAddProjectBtn = document.getElementById('emp-add-project-btn');
+    if (empAddProjectBtn) {
+      if (currentUserRole === 'employee') {
+        empAddProjectBtn.style.display = 'inline-block';
+        empAddProjectBtn.addEventListener('click', showAddProjectModal);
+      } else {
+        empAddProjectBtn.style.display = 'none';
+      }
+    }
+
+    const pmAddProjectBtn = document.getElementById('pm-add-project-btn');
+    if (pmAddProjectBtn) {
+      if (currentUserRole === 'pm') {
+        pmAddProjectBtn.style.display = 'inline-block';
+        pmAddProjectBtn.addEventListener('click', showAddProjectModal);
+      } else {
+        pmAddProjectBtn.style.display = 'none';
+      }
+    }
+
     await loadBootstrap();
   } catch (err) {
     console.error(err);
@@ -365,7 +397,9 @@ document.addEventListener("keydown", (e) => {
 // ===========================
 const dashboardViewEl = document.getElementById("dashboard-view");
 const proposalsViewEl = document.getElementById("proposals-view");
+
 const employeeViewEl = document.getElementById("employee-view");
+const pmViewEl = document.getElementById("pm-view");
 const clientViewEl = document.getElementById("client-view");
 const subcontractorViewEl = document.getElementById("subcontractor-view");
 const teamTasksViewEl = document.getElementById("team-tasks-view");
@@ -375,6 +409,7 @@ const adminViewEl = document.getElementById("admin-view");
 const btnDashboard = document.getElementById("btn-dashboard");
 const btnProposals = document.getElementById("btn-proposals");
 const btnEmployee = document.getElementById("btn-employee");
+const btnPM = document.getElementById("btn-pm");
 const btnTeamTasks = document.getElementById("btn-team-tasks");
 const btnClient = document.getElementById("btn-client");
 const btnSubcontractor = document.getElementById("btn-subcontractor");
@@ -383,7 +418,7 @@ const btnCapacity = document.getElementById("btn-capacity");
 // Make sure only ONE header button is highlighted at a time
 function setActiveViewButton(view) {
   // Remove highlight from ALL buttons first
-  [btnDashboard, btnProposals, btnEmployee, btnTeamTasks, btnClient, btnSubcontractor, btnCapacity].forEach((btn) => {
+  [btnDashboard, btnProposals, btnEmployee, btnPM, btnTeamTasks, btnClient, btnSubcontractor, btnCapacity].forEach((btn) => {
     if (btn) btn.classList.remove("view-active", "active");
   });
 
@@ -394,6 +429,8 @@ function setActiveViewButton(view) {
     btnProposals.classList.add("view-active", "active");
   } else if (view === "employee" && btnEmployee) {
     btnEmployee.classList.add("view-active", "active");
+  } else if (view === "pm" && btnPM) {
+    btnPM.classList.add("view-active", "active");
   } else if (view === "team-tasks" && btnTeamTasks) {
     btnTeamTasks.classList.add("view-active", "active");
   } else if (view === "capacity" && btnCapacity) {
@@ -407,7 +444,7 @@ function setActiveViewButton(view) {
 
 function showView(view) {
   // Switch which big panel is visible
-  [dashboardViewEl, proposalsViewEl, employeeViewEl, teamTasksViewEl, capacityViewEl, clientViewEl, subcontractorViewEl, adminViewEl].forEach((v) => {
+  [dashboardViewEl, proposalsViewEl, employeeViewEl, pmViewEl, teamTasksViewEl, capacityViewEl, clientViewEl, subcontractorViewEl, adminViewEl].forEach((v) => {
     if (v) v.classList.remove("active");
   });
 
@@ -419,6 +456,9 @@ function showView(view) {
     renderProposals();
   } else if (view === "employee" && employeeViewEl) {
     employeeViewEl.classList.add("active");
+  } else if (view === "pm" && pmViewEl) {
+    pmViewEl.classList.add("active");
+    // TODO: renderPMProjects();
   } else if (view === "team-tasks" && teamTasksViewEl) {
     teamTasksViewEl.classList.add("active");
     renderTeamTasks();
@@ -535,12 +575,12 @@ function applyRoleVisibility() {
   if (!role || !currentUser) return;
 
   // Header text
-  const roleLabel =
-    role === "employee"
-      ? "Employee"
-      : role === "client"
-      ? "Client"
-      : "Subcontractor";
+  let roleLabel = "";
+  if (role === "employee") roleLabel = "Employee";
+  else if (role === "pm") roleLabel = "Project Manager";
+  else if (role === "client") roleLabel = "Client";
+  else if (role === "subcontractor") roleLabel = "Subcontractor";
+  else if (role === "admin") roleLabel = "Admin";
   loggedInAs.textContent = `${currentUser.email} • ${roleLabel}`;
 
   if (role === "employee") {
@@ -551,7 +591,18 @@ function applyRoleVisibility() {
     btnCapacity.style.display = "inline-flex";
     btnClient.style.display = "none";
     btnSubcontractor.style.display = "none";
+    btnPM.style.display = "none";
     portalSubtitle.textContent = "Employee Workbench – Internal View";
+  } else if (role === "pm") {
+    btnDashboard.style.display = "none";
+    btnProposals.style.display = "none";
+    btnEmployee.style.display = "none";
+    btnTeamTasks.style.display = "none";
+    btnCapacity.style.display = "none";
+    btnClient.style.display = "none";
+    btnSubcontractor.style.display = "none";
+    btnPM.style.display = "inline-flex";
+    portalSubtitle.textContent = "Project Manager Portal – Manage your projects.";
   } else if (role === "client") {
     btnDashboard.style.display = "none";
     btnProposals.style.display = "none";
@@ -560,6 +611,7 @@ function applyRoleVisibility() {
     btnCapacity.style.display = "none";
     btnClient.style.display = "inline-flex";
     btnSubcontractor.style.display = "none";
+    btnPM.style.display = "none";
     portalSubtitle.textContent =
       "Client Portal – View your projects, retainers, and progress.";
   } else if (role === "subcontractor") {
@@ -570,6 +622,7 @@ function applyRoleVisibility() {
     btnCapacity.style.display = "none";
     btnClient.style.display = "none";
     btnSubcontractor.style.display = "inline-flex";
+    btnPM.style.display = "none";
     portalSubtitle.textContent =
       "Subcontractor Portal – View your deliverables and communicate with RCE.";
   } else if (role === "admin") {
@@ -580,9 +633,127 @@ function applyRoleVisibility() {
     btnCapacity.style.display = "none";
     btnClient.style.display = "none";
     btnSubcontractor.style.display = "none";
+    btnPM.style.display = "none";
     portalSubtitle.textContent =
       "Administrator – User Management";
   }
+}
+// ===========================
+// PROJECT MANAGER VIEW LOGIC
+// ===========================
+let pmProjectListEl = document.getElementById("pm-project-list");
+let pmProjectCountEl = document.getElementById("pm-project-count");
+let pmProjectStatusFilter = document.getElementById("pm-project-status-filter");
+let pmProjectSearchInput = document.getElementById("pm-project-search");
+
+function ensurePMProjectDomRefs() {
+  if (!pmProjectListEl) {
+    pmProjectListEl = document.getElementById("pm-project-list");
+  }
+  if (!pmProjectCountEl) {
+    pmProjectCountEl = document.getElementById("pm-project-count");
+  }
+  if (!pmProjectStatusFilter) {
+    pmProjectStatusFilter = document.getElementById("pm-project-status-filter");
+    if (pmProjectStatusFilter && !pmProjectStatusFilter.dataset.bound) {
+      pmProjectStatusFilter.addEventListener("change", () => {
+        renderPMProjects();
+      });
+      pmProjectStatusFilter.dataset.bound = "true";
+    }
+  }
+  if (!pmProjectSearchInput) {
+    pmProjectSearchInput = document.getElementById("pm-project-search");
+    if (pmProjectSearchInput && !pmProjectSearchInput.dataset.bound) {
+      pmProjectSearchInput.addEventListener("input", () => {
+        renderPMProjects();
+      });
+      pmProjectSearchInput.dataset.bound = "true";
+    }
+  }
+}
+
+function renderPMProjects() {
+  ensurePMProjectDomRefs();
+
+  pmProjectListEl.innerHTML = "";
+  // Only show projects where current user is PM
+  const pmId = currentUser.user_id;
+  let filteredProjects = projects.filter(p => p.pmId === pmId);
+
+  // Get filter values
+  const statusFilter = pmProjectStatusFilter ? pmProjectStatusFilter.value : "";
+  const searchQuery = pmProjectSearchInput ? pmProjectSearchInput.value.toLowerCase() : "";
+
+  if (statusFilter) {
+    filteredProjects = filteredProjects.filter(p => p.status === statusFilter);
+  }
+  if (searchQuery) {
+    filteredProjects = filteredProjects.filter(p =>
+      (p.name && p.name.toLowerCase().includes(searchQuery)) ||
+      (p.id && p.id.toLowerCase().includes(searchQuery)) ||
+      (p.clientName && p.clientName.toLowerCase().includes(searchQuery))
+    );
+  }
+
+  pmProjectCountEl.textContent = `${filteredProjects.length} project(s)`;
+
+  filteredProjects.forEach((project) => {
+    const item = document.createElement("div");
+    item.className = "project-item";
+    item.dataset.projectId = project.id;
+    item.dataset.projectStatus = project.status || "active";
+    item.innerHTML = `
+      <div class="project-main">
+        <div class="project-title">
+          ${project.id} – ${project.name}
+        </div>
+        <div class="project-subtitle">
+          PM: ${project.pmName || ""} ${project.clientName ? "• Client: " + project.clientName : ""}
+        </div>
+        <div style="margin-top:8px;">
+          <label style="font-size:0.8rem;">Status:</label>
+          <select class="project-status-select" data-project-id="${project.id}" style="padding:4px 6px;font-size:0.8rem;">
+            <option value="active" ${project.status === 'active' ? 'selected' : ''}>Active</option>
+            <option value="completed" ${project.status === 'completed' ? 'selected' : ''}>Completed</option>
+            <option value="on-hold" ${project.status === 'on-hold' ? 'selected' : ''}>On Hold</option>
+          </select>
+        </div>
+      </div>
+      <div class="project-metric">
+        <span class="label">${project.status || "active"}</span>
+      </div>
+    `;
+    item.addEventListener("click", (e) => {
+      if (e.target.closest(".project-status-select")) return;
+      selectPMProject(project.id);
+    });
+    pmProjectListEl.appendChild(item);
+  });
+
+  // Hook up status change handlers
+  pmProjectListEl.querySelectorAll(".project-status-select").forEach((select) => {
+    select.addEventListener("change", (e) => {
+      const projectId = select.dataset.projectId;
+      const project = projects.find(p => p.id === projectId);
+      if (project) {
+        project.status = e.target.value;
+        renderPMProjects();
+      }
+    });
+  });
+}
+
+function selectPMProject(projectId) {
+  // Highlight selected project in PM list
+  document
+    .querySelectorAll("#pm-project-list .project-item")
+    .forEach((el) => el.classList.remove("active"));
+  const activeEl = document.querySelector(
+    `#pm-project-list .project-item[data-project-id="${projectId}"]`
+  );
+  if (activeEl) activeEl.classList.add("active");
+  // You can add more detail rendering for PM here if needed
 }
 
 // ===========================
@@ -741,16 +912,24 @@ function showAddProjectModal() {
         <input type="text" id="new-project-name" placeholder="e.g., Website Redesign" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
       </div>
       <div>
-        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Client Name</label>
-        <input type="text" id="new-project-client" placeholder="e.g., Acme Corp" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Client</label>
+        <select id="new-project-client-dropdown" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;">
+          <option value="">Select Client...</option>
+        </select>
       </div>
       <div>
-        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Client ID</label>
-        <input type="text" id="new-project-client-id" placeholder="e.g., acme-corp" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Assign Subcontractors</label>
+        <select id="new-project-subcontractor-dropdown" multiple size="3" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;"></select>
       </div>
       <div>
         <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Project Manager</label>
-        <input type="text" id="new-project-pm" placeholder="e.g., Brian Hunt" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+        <select id="new-project-pm" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;">
+          <option value="">Select Project Manager...</option>
+        </select>
+      </div>
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Assign Employees</label>
+        <select id="new-project-team" multiple size="5" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;"></select>
       </div>
       <div>
         <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Start Date</label>
@@ -770,6 +949,45 @@ function showAddProjectModal() {
       </div>
     </div>
   `;
+    // Populate employee multi-select
+      // Populate client dropdown
+      const clientDropdown = modalBox.querySelector('#new-project-client-dropdown');
+      fetch('/api/clients')
+        .then(res => res.json())
+        .then(data => {
+          if (data.clients && data.clients.length > 0) {
+            data.clients.forEach(client => {
+              const option = document.createElement('option');
+              option.value = client.id;
+              option.textContent = client.name;
+              clientDropdown.appendChild(option);
+            });
+          }
+        });
+
+      // Populate subcontractor dropdown
+      const subDropdown = modalBox.querySelector('#new-project-subcontractor-dropdown');
+      fetch('/api/subcontractors')
+        .then(res => res.json())
+        .then(data => {
+          if (data.subcontractors && data.subcontractors.length > 0) {
+            data.subcontractors.forEach(sub => {
+              const option = document.createElement('option');
+              option.value = sub.id;
+              option.textContent = sub.name;
+              subDropdown.appendChild(option);
+            });
+          }
+        });
+    const teamSelect = modalBox.querySelector('#new-project-team');
+    if (teamSelect && Array.isArray(employees)) {
+      employees.forEach(emp => {
+        const option = document.createElement('option');
+        option.value = emp.id;
+        option.textContent = emp.name || emp.username || emp.email;
+        teamSelect.appendChild(option);
+      });
+    }
   
   modalOverlay.appendChild(modalBox);
   document.body.appendChild(modalOverlay);
@@ -778,11 +996,25 @@ function showAddProjectModal() {
   const projectNameInput = modalBox.querySelector('#new-project-name');
   const clientInput = modalBox.querySelector('#new-project-client');
   const clientIdInput = modalBox.querySelector('#new-project-client-id');
-  const pmInput = modalBox.querySelector('#new-project-pm');
+  const pmSelect = modalBox.querySelector('#new-project-pm');
   const startDateInput = modalBox.querySelector('#new-project-start-date');
   const statusSelect = modalBox.querySelector('#new-project-status');
   const addBtn = modalBox.querySelector('#modal-add-project');
   const cancelBtn = modalBox.querySelector('#modal-cancel-project');
+  
+  // Populate project manager dropdown from database
+  fetch('/api/project-managers')
+    .then(res => res.json())
+    .then(data => {
+      if (data.projectManagers && data.projectManagers.length > 0) {
+        data.projectManagers.forEach(pm => {
+          const option = document.createElement('option');
+          option.value = pm.id;
+          option.textContent = pm.full_name;
+          pmSelect.appendChild(option);
+        });
+      }
+    });
   
   // Set default start date to today
   startDateInput.value = new Date().toISOString().split('T')[0];
@@ -791,12 +1023,13 @@ function showAddProjectModal() {
     modalOverlay.remove();
   };
   
-  addBtn.addEventListener('click', () => {
+  addBtn.addEventListener('click', async () => {
     const projectId = projectIdInput.value.trim();
     const projectName = projectNameInput.value.trim();
-    const clientName = clientInput.value.trim();
-    const clientId = clientIdInput.value.trim();
-    const pmName = pmInput.value.trim();
+    const clientId = clientDropdown.value;
+    const subcontractorIds = Array.from(subDropdown.selectedOptions).map(opt => opt.value);
+    const pmId = pmSelect.value;
+    const pmName = pmSelect.options[pmSelect.selectedIndex]?.text || 'Unassigned';
     const startDate = startDateInput.value;
     const status = statusSelect.value;
     
@@ -808,6 +1041,10 @@ function showAddProjectModal() {
       alert('Please enter a Project Name');
       return;
     }
+    if (!pmId) {
+      alert('Please select a Project Manager');
+      return;
+    }
     
     // Check if project ID already exists
     if (projects.find(p => p.id === projectId)) {
@@ -815,36 +1052,117 @@ function showAddProjectModal() {
       return;
     }
     
-    // Create new project
-    const newProject = {
-      id: projectId,
-      name: projectName,
-      clientName: clientName || 'N/A',
-      clientId: clientId || projectId.toLowerCase(),
-      pmName: pmName || 'Unassigned',
-      startDate: startDate,
-      status: status,
-      billing: {
-        phases: []
-      },
-      tasks: [],
-      documents: {
-        sections: []
+    try {
+      // Collect selected employee IDs
+      const selectedTeam = Array.from(teamSelect.selectedOptions).map(opt => parseInt(opt.value, 10));
+      // Save to database with correct keys for backend
+      const response = await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: projectName,
+          client_id: clientId || null,
+          pm_user_id: pmId,
+          start_date: startDate,
+          status: status,
+          team: selectedTeam,
+          subcontractors: subcontractorIds
+        })
+      });
+      
+      const data = await response.json();
+      
+      if (data.success) {
+        // Create new project in local array
+        const newProject = {
+          id: projectId,
+          name: projectName,
+          clientName: clientName || 'N/A',
+          clientId: clientId || projectId.toLowerCase(),
+          pmName: pmName,
+          pmId: pmId,
+          startDate: startDate,
+          status: status,
+          billing: {
+            phases: []
+          },
+          tasks: [],
+          documents: {
+            sections: []
+          },
+          team: selectedTeam
+        };
+        
+        projects.push(newProject);
+        renderEmployeeProjects();
+        cleanup();
+        
+        // Auto-select the new project
+        selectEmpProject(projectId);
+        alert('Project created successfully!');
+      } else {
+        alert('Error creating project: ' + (data.error || 'Unknown error'));
       }
-    };
-    
-    projects.push(newProject);
-    renderEmployeeProjects();
-    cleanup();
-    
-    // Auto-select the new project
-    selectEmpProject(projectId);
+    } catch (err) {
+      console.error('Error creating project:', err);
+      alert('Failed to create project. Please try again.');
+    }
   });
   
   cancelBtn.addEventListener('click', cleanup);
   modalOverlay.addEventListener('click', (e) => {
     if (e.target === modalOverlay) cleanup();
   });
+}
+
+async function deleteProject(projectId) {
+  const project = projects.find(p => p.id === projectId);
+  if (!project) return;
+  
+  const confirmMsg = `Are you sure you want to delete project "${project.name}" (${projectId})?\n\nThis will permanently delete:\n- All project data\n- All erosion reports\n- All messages\n- All deliverables\n- All subcontractor requests\n\nThis action cannot be undone.`;
+  
+  if (!confirm(confirmMsg)) {
+    return;
+  }
+  
+  try {
+    const response = await fetch(`/api/projects/${projectId}`, {
+      method: 'DELETE'
+    });
+    
+    const data = await response.json();
+    
+    if (data.success) {
+      // Remove from local projects array
+      const index = projects.findIndex(p => p.id === projectId);
+      if (index > -1) {
+        projects.splice(index, 1);
+      }
+      
+      // Clear active project
+      activeEmpProjectId = null;
+      
+      // Hide delete button
+      const deleteBtn = document.getElementById('emp-delete-project-btn');
+      if (deleteBtn) deleteBtn.style.display = 'none';
+      
+      // Refresh project list
+      renderEmployeeProjects();
+      
+      // Reset detail view
+      empDetailTitle.textContent = 'Select a project';
+      empDetailSubtitle.textContent = 'Project info, billing, tasking, and communications will appear here.';
+      empDetailBadge.style.display = 'none';
+      empInfoGrid.innerHTML = '';
+      
+      alert('Project deleted successfully!');
+    } else {
+      alert('Error deleting project: ' + (data.error || 'Unknown error'));
+    }
+  } catch (err) {
+    console.error('Error deleting project:', err);
+    alert('Failed to delete project. Please try again.');
+  }
 }
 
 // Hook up Add Project button
@@ -1456,6 +1774,13 @@ function selectEmpProject(projectId) {
   }`;
   empDetailBadge.style.display = "inline-block";
   empDetailBadge.textContent = `Last updated: ${project.lastUpdated || "-"}`;
+  
+  // Show delete button
+  const deleteBtn = document.getElementById('emp-delete-project-btn');
+  if (deleteBtn) {
+    deleteBtn.style.display = 'block';
+    deleteBtn.onclick = () => deleteProject(projectId);
+  }
 
   empInfoGrid.innerHTML = `
     <div class="info-field">
@@ -1468,7 +1793,10 @@ function selectEmpProject(projectId) {
     </div>
     <div class="info-field">
       <label>Project Manager</label>
-      <input type="text" class="emp-editable-field" data-field="pmName" value="${project.pmName || ""}" />
+      <select class="emp-editable-field" data-field="pmId" style="padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+        <option value="">-- Select Project Manager --</option>
+        ${employees.map(e => `<option value="${e.id}" ${project.pmId === e.id ? 'selected' : ''}>${e.name}</option>`).join('')}
+      </select>
     </div>
     <div class="info-field">
       <label>Client Name</label>
@@ -1492,6 +1820,14 @@ function selectEmpProject(projectId) {
     <div class="info-field">
       <label>Department</label>
       <input type="text" class="emp-editable-field" data-field="department" value="${project.department || ""}" />
+    </div>
+    <div class="info-field">
+      <label>Project Status</label>
+      <select class="emp-editable-field" data-field="status" style="padding:6px 8px;border:1px solid var(--border);border-radius:4px;font-size:0.9rem;">
+        <option value="active" ${project.status === 'active' ? 'selected' : ''}>Active</option>
+        <option value="on-hold" ${project.status === 'on-hold' ? 'selected' : ''}>On Hold</option>
+        <option value="completed" ${project.status === 'completed' ? 'selected' : ''}>Completed</option>
+      </select>
     </div>
     <div class="info-field">
       <label>Team Members</label>
@@ -1528,6 +1864,21 @@ function selectEmpProject(projectId) {
       let newValue = inputEl.value.trim();
       let saveField = field;
       let oldValue = project[field];
+
+      // Special handling for pmId dropdown
+      if (field === 'pmId') {
+        if (newValue !== oldValue && newValue) {
+          // Also update pmName to match
+          const matchingEmployee = employees.find(e => e.id === newValue);
+          if (matchingEmployee) {
+            updates.push({ field: 'pmId', value: newValue });
+            updates.push({ field: 'pmName', value: matchingEmployee.name });
+            project.pmId = newValue;
+            project.pmName = matchingEmployee.name;
+          }
+        }
+        return;
+      }
 
       // Special handling for clientId dropdown
       if (field === 'clientId') {
@@ -1614,7 +1965,8 @@ function selectEmpProject(projectId) {
         saveStatus.textContent = '';
       }, 3000);
       
-      renderEmpProjectInfo(project); // Refresh to show updated values
+      // Refresh the project view to show updated values
+      selectEmpProject(project.id);
     } catch (err) {
       console.error('Failed to save changes', err);
       saveBtn.disabled = false;
@@ -1763,7 +2115,66 @@ function renderEmpBilling(project) {
 function renderEmpTasks(project) {
   const tasks = project.tasks || [];
 
-  if (!tasks.length) {
+  // Always show the controls for adding tasks
+  const empTasksControls = document.getElementById("emp-tasks-controls");
+  if (empTasksControls) {
+    empTasksControls.innerHTML = `
+      <button id="emp-btn-add-task" style="padding:8px 12px;font-size:0.85rem;">+ New Task</button>
+      <button id="emp-btn-add-phase" style="padding:8px 12px;font-size:0.85rem;">+ New Phase</button>
+    `;
+
+    // Hook up "Add Task" button - opens modal for creating task
+    const addTaskBtn = empTasksControls.querySelector("#emp-btn-add-task");
+    if (addTaskBtn) {
+      addTaskBtn.addEventListener("click", () => {
+        openTaskCreateModal(project);
+      });
+    }
+
+    // Hook up "Add Phase" button
+    const addPhaseBtn = empTasksControls.querySelector("#emp-btn-add-phase");
+    if (addPhaseBtn) {
+      addPhaseBtn.addEventListener("click", async () => {
+        const phaseName = prompt("Enter new phase name:");
+        if (!phaseName) return;
+        const trimmed = phaseName.trim();
+        if (!trimmed) return;
+        
+        try {
+          const response = await fetch(`/api/projects/${encodeURIComponent(project.id)}/phases`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: trimmed })
+          });
+          
+          const data = await response.json();
+          
+          if (data.success) {
+            // Add phase to project's phases array if it doesn't exist
+            if (!project.phases) {
+              project.phases = [];
+            }
+            if (!project.phases.find(p => p.name === trimmed)) {
+              project.phases.push(data.phase);
+            }
+            alert(`Phase "${trimmed}" created! You can now add tasks to this phase.`);
+            // Always re-render to show the new empty phase column
+            renderEmpTasks(project);
+          } else {
+            alert('Error creating phase: ' + (data.error || 'Unknown error'));
+          }
+        } catch (err) {
+          console.error('Error creating phase:', err);
+          alert('Failed to create phase. Please try again.');
+        }
+      });
+    }
+  }
+
+  // Check if we have saved phases even without tasks
+  const hasSavedPhases = project.phases && project.phases.length > 0;
+  
+  if (!tasks.length && !hasSavedPhases) {
     empTasksEmpty.style.display = "block";
     empTasksBoardWrapper.style.display = "none";
     empTasksBoard.innerHTML = "";
@@ -1781,6 +2192,15 @@ function renderEmpTasks(project) {
     if (!phases[phaseName]) phases[phaseName] = [];
     phases[phaseName].push(task);
   });
+  
+  // Add saved phases that might not have tasks yet
+  if (hasSavedPhases) {
+    project.phases.forEach(phase => {
+      if (!phases[phase.name]) {
+        phases[phase.name] = [];
+      }
+    });
+  }
 
   // Build columns for each phase
   Object.entries(phases).forEach(([phaseName, phaseTasks]) => {
@@ -1794,6 +2214,7 @@ function renderEmpTasks(project) {
         <div style="display:flex;align-items:center;gap:8px;">
           <div class="kanban-column-count">${phaseTasks.length} task(s)</div>
           <button class="kanban-edit-phase" data-phase="${phaseName}" title="Rename phase" style="font-size:0.78rem;padding:4px 6px;">✎</button>
+          <button class="kanban-delete-phase" data-phase="${phaseName}" title="Delete phase" style="font-size:0.78rem;padding:4px 6px;color:#d9534f;">🗑</button>
         </div>
       </div>
       <div class="kanban-tasks"></div>
@@ -1931,6 +2352,47 @@ card.addEventListener("click", (e) => {
         })();
       });
     }
+
+    // Hook up delete button for this phase column
+    const deleteBtn = col.querySelector('.kanban-delete-phase');
+    if (deleteBtn) {
+      deleteBtn.addEventListener('click', async () => {
+        const tasksInPhase = phaseTasks.length;
+        const confirmMsg = tasksInPhase > 0
+          ? `Delete phase "${phaseName}"? This will delete ${tasksInPhase} task(s).`
+          : `Delete phase "${phaseName}"?`;
+        
+        if (!confirm(confirmMsg)) return;
+
+        try {
+          // Delete phase from database
+          const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}/phases/${encodeURIComponent(phaseName)}`, {
+            method: 'DELETE'
+          });
+          
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || 'Delete failed');
+          }
+
+          // Remove phase from project.phases array
+          if (project.phases) {
+            project.phases = project.phases.filter(p => p.name !== phaseName);
+          }
+
+          // Remove all tasks in this phase
+          const updatedTasks = tasks.filter(t => t.phase !== phaseName);
+          project.tasks = updatedTasks;
+
+          // Re-render
+          renderEmpTasks(project);
+          console.log('Phase deleted successfully');
+        } catch (err) {
+          console.error('Failed to delete phase', err);
+          alert('Failed to delete phase: ' + err.message);
+        }
+      });
+    }
   });
 
   // Hook up delete task buttons
@@ -1951,18 +2413,16 @@ card.addEventListener("click", (e) => {
 
           // Persist deletion to backend
           try {
-            const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}/tasks`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ tasks }),
+            const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}/tasks/${taskId}`, {
+              method: 'DELETE'
             });
             if (!res.ok) {
               const err = await res.json().catch(() => ({}));
-              throw new Error(err.error || 'Save failed');
+              throw new Error(err.error || 'Delete failed');
             }
-            console.log('Task deleted and saved');
+            console.log('Task deleted successfully');
           } catch (err) {
-            console.error('Failed to save task deletion', err);
+            console.error('Failed to delete task', err);
             // Revert
             tasks.splice(idx, 0, deletedTask);
             renderEmpTasks(project);
@@ -1984,7 +2444,7 @@ card.addEventListener("click", (e) => {
       col.classList.remove("drop-target");
     });
 
-    col.addEventListener("drop", (e) => {
+    col.addEventListener("drop", async (e) => {
       e.preventDefault();
       col.classList.remove("drop-target");
       const taskId = e.dataTransfer.getData("text/plain");
@@ -1992,89 +2452,35 @@ card.addEventListener("click", (e) => {
       const task = tasks.find((t) => String(t.id) === taskId);
       if (!task) return;
 
+      const oldPhase = task.phase;
+      
       // Update the phase on the task and re-render
       task.phase = phaseName;
       renderEmpTasks(project);
       renderEmpTracker(project);
       renderClientProgress(project);
       renderDashboard();
+      
+      // Persist to backend
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}/tasks/${task.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phase: phaseName }),
+        });
+        if (!res.ok) {
+          throw new Error('Failed to update phase');
+        }
+        console.log('Task phase updated successfully');
+      } catch (err) {
+        console.error('Error updating task phase', err);
+        // Revert on failure
+        task.phase = oldPhase;
+        renderEmpTasks(project);
+        alert('Failed to update task phase. Reverted.');
+      }
     });
   });
-
-  // Add controls for creating new task and phase
-  const empTasksControls = document.getElementById("emp-tasks-controls");
-  if (empTasksControls) {
-    empTasksControls.innerHTML = `
-      <button id="emp-btn-add-task" style="padding:8px 12px;font-size:0.85rem;">+ New Task</button>
-      <button id="emp-btn-add-phase" style="padding:8px 12px;font-size:0.85rem;">+ New Phase</button>
-    `;
-
-    // Hook up "Add Task" button
-    const addTaskBtn = empTasksControls.querySelector("#emp-btn-add-task");
-    if (addTaskBtn) {
-      addTaskBtn.addEventListener("click", async () => {
-        const title = prompt("Enter task title:");
-        if (!title) return;
-        const phase = prompt("Enter phase name (or leave blank for 'Unassigned'):");
-        const newId = Math.max(...tasks.map((t) => t.id), 0) + 1;
-        const newTask = {
-          id: newId,
-          title: title.trim(),
-          phase: phase ? phase.trim() : "Unassigned",
-          status: "not-started",
-          assigneeId: null,
-          due: null,
-          comments: [],
-        };
-        tasks.push(newTask);
-        renderEmpTasks(project);
-        renderEmpTracker(project);
-        renderClientProgress(project);
-
-        // Persist to backend
-        try {
-          const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}/tasks`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ tasks }),
-          });
-          if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            throw new Error(err.error || 'Save failed');
-          }
-          console.log('Task created and saved');
-        } catch (err) {
-          console.error('Failed to save new task', err);
-          // Revert
-          const idx = tasks.findIndex((t) => t.id === newId);
-          if (idx >= 0) tasks.splice(idx, 1);
-          renderEmpTasks(project);
-          alert('Failed to save new task. Reverted.');
-        }
-      });
-    }
-
-    // Hook up "Add Phase" button
-    const addPhaseBtn = empTasksControls.querySelector("#emp-btn-add-phase");
-    if (addPhaseBtn) {
-      addPhaseBtn.addEventListener("click", () => {
-        const phaseName = prompt("Enter new phase name:");
-        if (!phaseName) return;
-        const trimmed = phaseName.trim();
-        // Check if phase already exists
-        if (Object.keys(phases).includes(trimmed)) {
-          alert("Phase already exists!");
-          return;
-        }
-        // Create empty phase column (no tasks yet)
-        phases[trimmed] = [];
-        // Re-render to show new empty column
-        renderEmpTasks(project);
-        renderEmpTracker(project);
-        renderClientProgress(project);
-      });
-    }
-  }
 }
 
 function renderEmpTracker(project) {
@@ -2124,6 +2530,130 @@ function renderEmpTracker(project) {
     `;
     empPhaseTrackerBody.appendChild(row);
   });
+
+  // Render erosion reports list
+  renderEmpErosionReports(project);
+
+  // Setup upload button handler
+  const uploadBtn = document.getElementById('emp-upload-erosion-btn');
+  if (uploadBtn) {
+    uploadBtn.onclick = () => handleEmpErosionUpload(project);
+  }
+}
+
+function renderEmpErosionReports(project) {
+  const reportsList = document.getElementById('emp-erosion-reports-list');
+  if (!reportsList) return;
+
+  reportsList.innerHTML = '<div style="font-size:0.78rem;color:var(--text-muted);font-style:italic;">Loading reports...</div>';
+
+  // Fetch reports from database
+  fetch(`/api/projects/${project.id}/erosion-reports`)
+    .then(res => res.json())
+    .then(data => {
+      const reports = data.reports || [];
+      
+      if (reports.length === 0) {
+        reportsList.innerHTML = '<div style="font-size:0.78rem;color:var(--text-muted);font-style:italic;">No erosion monitoring reports uploaded yet.</div>';
+        return;
+      }
+
+      reportsList.innerHTML = `
+        <div style="font-size:0.8rem;font-weight:600;margin-bottom:6px;">Erosion Monitoring Reports</div>
+        ${reports.map((r) => `
+          <div style="font-size:0.78rem;margin-bottom:4px;display:flex;align-items:center;gap:8px;">
+            <span>📄 <a href="${r.file_data}" target="_blank" style="color:var(--primary);">${r.file_name}</a></span>
+            <span style="color:var(--text-muted);font-size:0.7rem;">(${r.upload_date})</span>
+            <button onclick="deleteEmpErosionReport('${project.id}', ${r.id})" style="font-size:0.7rem;padding:2px 6px;background:#dc3545;color:white;border:none;border-radius:3px;cursor:pointer;">Delete</button>
+          </div>
+        `).join('')}
+      `;
+    })
+    .catch(err => {
+      console.error('Error loading erosion reports:', err);
+      reportsList.innerHTML = '<div style="font-size:0.78rem;color:#dc3545;">Error loading reports</div>';
+    });
+}
+
+function handleEmpErosionUpload(project) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.pdf,.doc,.docx,.xls,.xlsx';
+  
+  input.onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    
+    // Check file size (limit to 10MB)
+    const maxSize = 10 * 1024 * 1024; // 10MB in bytes
+    if (file.size > maxSize) {
+      alert('File is too large. Please select a file smaller than 10MB.');
+      return;
+    }
+    
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const response = await fetch(`/api/projects/${project.id}/erosion-reports`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fileName: file.name,
+            fileData: reader.result,
+            uploadDate: new Date().toISOString().slice(0, 10)
+          })
+        });
+        
+        if (!response.ok) {
+          if (response.status === 413) {
+            throw new Error('File is too large. Please select a smaller file.');
+          }
+          throw new Error(`Server error: ${response.status}`);
+        }
+        
+        const data = await response.json();
+        
+        if (data.success) {
+          renderEmpErosionReports(project);
+          alert('Erosion monitoring report uploaded successfully!');
+        } else {
+          alert('Error uploading report: ' + (data.error || 'Unknown error'));
+        }
+      } catch (err) {
+        console.error('Error uploading erosion report:', err);
+        alert(err.message || 'Failed to upload erosion monitoring report. Please try again.');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+  
+  input.click();
+}
+
+async function deleteEmpErosionReport(projectId, reportId) {
+  if (!confirm('Are you sure you want to delete this erosion monitoring report?')) {
+    return;
+  }
+  
+  try {
+    const response = await fetch(`/api/projects/${projectId}/erosion-reports/${reportId}`, {
+      method: 'DELETE'
+    });
+    
+    const data = await response.json();
+    
+    if (data.success) {
+      const project = projects.find(p => p.id === projectId);
+      if (project) {
+        renderEmpErosionReports(project);
+      }
+    } else {
+      alert('Error deleting report: ' + (data.error || 'Unknown error'));
+    }
+  } catch (err) {
+    console.error('Error deleting erosion report:', err);
+    alert('Failed to delete erosion monitoring report. Please try again.');
+  }
 }
 
 function renderEmpComms(project) {
@@ -4166,81 +4696,44 @@ function renderClientProgress(project) {
     clientPhaseBubbles.appendChild(bubble);
   });
 
-  // Render erosion reports list
+  // Render erosion reports list (view-only for clients)
   renderClientErosionReports(project);
-
-  // Setup upload button handler
-  const uploadBtn = document.getElementById('client-upload-erosion-btn');
-  if (uploadBtn) {
-    uploadBtn.onclick = () => handleClientErosionUpload(project);
-  }
 }
 
 function renderClientErosionReports(project) {
   const reportsList = document.getElementById('client-erosion-reports-list');
   if (!reportsList) return;
 
-  const reports = project.erosionReports || [];
-  
-  if (reports.length === 0) {
-    reportsList.innerHTML = '<div style="font-size:0.78rem;color:var(--text-muted);font-style:italic;">No erosion monitoring reports uploaded yet.</div>';
-    return;
-  }
+  reportsList.innerHTML = '<div style="font-size:0.78rem;color:var(--text-muted);font-style:italic;">Loading reports...</div>';
 
-  reportsList.innerHTML = `
-    <div style="font-size:0.8rem;font-weight:600;margin-bottom:6px;">Erosion Monitoring Reports</div>
-    ${reports.map((r, idx) => `
-      <div style="font-size:0.78rem;margin-bottom:4px;display:flex;align-items:center;gap:8px;">
-        <span>📄 <a href="${r.href}" target="_blank" style="color:var(--primary);">${r.linkText}</a></span>
-        <span style="color:var(--text-muted);font-size:0.7rem;">(${r.date})</span>
-        <button onclick="deleteClientErosionReport('${project.id}', ${idx})" style="font-size:0.7rem;padding:2px 6px;background:#dc3545;color:white;border:none;border-radius:3px;cursor:pointer;">Delete</button>
-      </div>
-    `).join('')}
-  `;
-}
-
-function handleClientErosionUpload(project) {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = '.pdf,.doc,.docx,.xls,.xlsx';
-  
-  input.onchange = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    
-    const reader = new FileReader();
-    reader.onload = () => {
-      const newReport = {
-        linkText: file.name,
-        href: reader.result,
-        date: new Date().toISOString().slice(0, 10)
-      };
+  // Fetch reports from database
+  fetch(`/api/projects/${project.id}/erosion-reports`)
+    .then(res => res.json())
+    .then(data => {
+      const reports = data.reports || [];
       
-      if (!project.erosionReports) {
-        project.erosionReports = [];
+      if (reports.length === 0) {
+        reportsList.innerHTML = '<div style="font-size:0.78rem;color:var(--text-muted);font-style:italic;">No erosion monitoring reports available yet.</div>';
+        return;
       }
-      project.erosionReports.push(newReport);
-      
-      renderClientErosionReports(project);
-      alert('Erosion monitoring report uploaded successfully!');
-    };
-    reader.readAsDataURL(file);
-  };
-  
-  input.click();
+
+      reportsList.innerHTML = `
+        <div style="font-size:0.8rem;font-weight:600;margin-bottom:6px;">Erosion Monitoring Reports</div>
+        ${reports.map((r) => `
+          <div style="font-size:0.78rem;margin-bottom:4px;display:flex;align-items:center;gap:8px;">
+            <span>📄 <a href="${r.file_data}" target="_blank" style="color:var(--primary);">${r.file_name}</a></span>
+            <span style="color:var(--text-muted);font-size:0.7rem;">(${r.upload_date})</span>
+          </div>
+        `).join('')}
+      `;
+    })
+    .catch(err => {
+      console.error('Error loading erosion reports:', err);
+      reportsList.innerHTML = '<div style="font-size:0.78rem;color:#dc3545;">Error loading reports</div>';
+    });
 }
 
-function deleteClientErosionReport(projectId, reportIndex) {
-  if (!confirm('Are you sure you want to delete this erosion monitoring report?')) {
-    return;
-  }
-  
-  const project = projects.find(p => p.id === projectId);
-  if (!project || !project.erosionReports) return;
-  
-  project.erosionReports.splice(reportIndex, 1);
-  renderClientErosionReports(project);
-}
+
 
 function renderClientComms(project) {
   const projId = project.id;
@@ -4914,10 +5407,123 @@ if (document.readyState === 'loading') {
 }
 
 // ===========================
-// TASK EDIT MODAL
+// TASK CREATE & EDIT MODALS
 // ===========================
 let currentEditingTask = null;
 let currentEditingProject = null;
+
+function openTaskCreateModal(project) {
+  // Create modal overlay
+  const modalOverlay = document.createElement('div');
+  modalOverlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:1001;';
+  
+  const modalBox = document.createElement('div');
+  modalBox.style.cssText = 'background:white;padding:24px;border-radius:8px;max-width:600px;width:90%;max-height:90vh;overflow-y:auto;';
+  
+  // Build employee options
+  let employeeOptions = '<option value="">Unassigned</option>';
+  employees.forEach(emp => {
+    employeeOptions += `<option value="${emp.id}">${emp.name}</option>`;
+  });
+  
+  modalBox.innerHTML = `
+    <h2 style="margin-top:0;">Create New Task</h2>
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <div>
+        <label style="display:block;margin-bottom:4px;font-weight:500;">Task Title *</label>
+        <input type="text" id="new-task-title" placeholder="e.g., Design homepage mockup" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      
+      <div>
+        <label style="display:block;margin-bottom:4px;font-weight:500;">Phase</label>
+        <input type="text" id="new-task-phase" placeholder="e.g., Design Phase (leave blank for 'Unassigned')" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      
+      <div>
+        <label style="display:block;margin-bottom:4px;font-weight:500;">Assign To</label>
+        <select id="new-task-assignee" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;">
+          ${employeeOptions}
+        </select>
+      </div>
+      
+      <div>
+        <label style="display:block;margin-bottom:4px;font-weight:500;">Due Date</label>
+        <input type="date" id="new-task-due" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      
+      <div>
+        <label style="display:block;margin-bottom:4px;font-weight:500;">Estimated Hours</label>
+        <input type="number" id="new-task-hours" placeholder="0" min="0" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      
+      <div style="display:flex;gap:8px;margin-top:16px;">
+        <button id="create-task-btn" style="flex:1;padding:10px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;font-weight:500;">Create Task</button>
+        <button id="cancel-task-btn" style="flex:1;padding:10px;background:#ccc;color:#333;border:none;border-radius:4px;cursor:pointer;font-weight:500;">Cancel</button>
+      </div>
+    </div>
+  `;
+  
+  modalOverlay.appendChild(modalBox);
+  document.body.appendChild(modalOverlay);
+  
+  const titleInput = modalBox.querySelector('#new-task-title');
+  const phaseInput = modalBox.querySelector('#new-task-phase');
+  const assigneeSelect = modalBox.querySelector('#new-task-assignee');
+  const dueInput = modalBox.querySelector('#new-task-due');
+  const hoursInput = modalBox.querySelector('#new-task-hours');
+  const createBtn = modalBox.querySelector('#create-task-btn');
+  const cancelBtn = modalBox.querySelector('#cancel-task-btn');
+  
+  const cleanup = () => {
+    modalOverlay.remove();
+  };
+  
+  cancelBtn.addEventListener('click', cleanup);
+  
+  createBtn.addEventListener('click', async () => {
+    const title = titleInput.value.trim();
+    if (!title) {
+      alert('Please enter a task title');
+      return;
+    }
+    
+    const phase = phaseInput.value.trim() || 'Unassigned';
+    const assigneeId = assigneeSelect.value || null;
+    const dueDate = dueInput.value || null;
+    const hours = parseInt(hoursInput.value) || 0;
+    
+    try {
+      const response = await fetch(`/api/projects/${encodeURIComponent(project.id)}/tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          phase,
+          assigneeId,
+          dueDate,
+          hours
+        })
+      });
+      
+      const data = await response.json();
+      
+      if (data.success) {
+        // Add task to local project
+        project.tasks.push(data.task);
+        renderEmpTasks(project);
+        renderEmpTracker(project);
+        renderClientProgress(project);
+        cleanup();
+        alert('Task created successfully!');
+      } else {
+        alert('Error creating task: ' + (data.error || 'Unknown error'));
+      }
+    } catch (err) {
+      console.error('Error creating task:', err);
+      alert('Failed to create task. Please try again.');
+    }
+  });
+}
 
 function openTaskEditModal(task, project) {
   const taskEditModal = document.getElementById("task-edit-modal");
@@ -5004,18 +5610,29 @@ document.addEventListener("DOMContentLoaded", () => {
       // Close modal
       closeTaskEditModal();
       
-      // Persist to backend (optional)
+      // Persist to backend
       try {
-        const res = await fetch(`/api/projects/${encodeURIComponent(currentEditingProject.id)}/tasks`, {
+        const res = await fetch(`/api/projects/${encodeURIComponent(currentEditingProject.id)}/tasks/${currentEditingTask.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tasks: currentEditingProject.tasks }),
+          body: JSON.stringify({ 
+            title: currentEditingTask.title,
+            phase: currentEditingTask.phase,
+            dueDate: currentEditingTask.due,
+            assigneeId: currentEditingTask.assigneeId,
+            status: currentEditingTask.status
+          }),
         });
         if (!res.ok) {
-          console.error('Failed to save task edit');
+          const err = await res.json().catch(() => ({}));
+          console.error('Failed to save task edit:', err);
+          alert('Failed to save task changes');
+        } else {
+          console.log('Task updated successfully');
         }
       } catch (err) {
         console.error('Error saving task edit', err);
+        alert('Error saving task changes');
       }
     });
   }
@@ -5347,11 +5964,23 @@ async function loadAdminUsers() {
           </td>
           <td style="padding:12px;">${user.user_id || '-'}</td>
           <td style="padding:12px;">
-            ${user.role !== 'admin' ? `<button class="delete-user-btn" data-user-id="${user.id}" data-username="${user.username}" style="padding:6px 12px;background:#d9534f;color:white;border:none;border-radius:4px;cursor:pointer;font-size:0.85rem;">Delete</button>` : '<span style="color:#999;">-</span>'}
+            <button class="edit-user-btn" data-user-id="${user.id}" style="padding:6px 12px;background:#2196F3;color:white;border:none;border-radius:4px;cursor:pointer;font-size:0.85rem;margin-right:8px;">Edit</button>
+            ${user.role !== 'admin' ? `<button class="delete-user-btn" data-user-id="${user.id}" data-username="${user.username}" style="padding:6px 12px;background:#d9534f;color:white;border:none;border-radius:4px;cursor:pointer;font-size:0.85rem;">Delete</button>` : ''}
           </td>
         `;
         
         tbody.appendChild(row);
+      });
+      
+      // Add edit handlers
+      tbody.querySelectorAll('.edit-user-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const userId = btn.dataset.userId;
+          const user = data.users.find(u => u.id == userId);
+          if (user) {
+            showEditUserModal(user);
+          }
+        });
       });
       
       // Add delete handlers
@@ -5390,6 +6019,119 @@ async function loadAdminUsers() {
     console.error('Error loading users:', err);
     tbody.innerHTML = '<tr><td colspan="6" style="padding:20px;text-align:center;color:#d9534f;">Error loading users</td></tr>';
   }
+}
+
+function showEditUserModal(user) {
+  const modalOverlay = document.createElement('div');
+  modalOverlay.className = 'modal-overlay';
+  modalOverlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:10000;';
+  
+  const modalBox = document.createElement('div');
+  modalBox.style.cssText = 'background:white;padding:24px;border-radius:8px;max-width:500px;width:90%;max-height:90vh;overflow-y:auto;';
+  
+  modalBox.innerHTML = `
+    <h2 style="margin-top:0;">Edit User: ${user.username}</h2>
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Username</label>
+        <input type="text" id="edit-username" value="${user.username}" disabled style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;background:#f5f5f5;" />
+        <small style="color:#999;">Username cannot be changed</small>
+      </div>
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">New Password (leave blank to keep current)</label>
+        <input type="password" id="edit-password" placeholder="Enter new password" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Full Name</label>
+        <input type="text" id="edit-fullname" value="${user.full_name || ''}" placeholder="Full Name" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Email</label>
+        <input type="email" id="edit-email" value="${user.email || ''}" placeholder="email@example.com" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+      </div>
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">Role</label>
+        <select id="edit-role" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;">
+          <option value="employee" ${user.role === 'employee' ? 'selected' : ''}>Employee</option>
+          <option value="client" ${user.role === 'client' ? 'selected' : ''}>Client</option>
+          <option value="subcontractor" ${user.role === 'subcontractor' ? 'selected' : ''}>Subcontractor</option>
+          <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Administrator</option>
+        </select>
+      </div>
+      <div>
+        <label style="display:block;margin-bottom:4px;font-size:0.9rem;font-weight:500;">User ID</label>
+        <input type="text" id="edit-userid" value="${user.user_id || ''}" placeholder="User ID" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:4px;" />
+        <small style="color:#999;font-size:0.75rem;">Used for linking to clients/subcontractors/employees</small>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:16px;">
+        <button id="modal-update-user" style="flex:1;padding:10px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;font-weight:500;">Update User</button>
+        <button id="modal-cancel-edit" style="flex:1;padding:10px;background:#ccc;color:#333;border:none;border-radius:4px;cursor:pointer;font-weight:500;">Cancel</button>
+      </div>
+    </div>
+  `;
+  
+  modalOverlay.appendChild(modalBox);
+  document.body.appendChild(modalOverlay);
+  
+  const passwordInput = modalBox.querySelector('#edit-password');
+  const fullnameInput = modalBox.querySelector('#edit-fullname');
+  const emailInput = modalBox.querySelector('#edit-email');
+  const roleSelect = modalBox.querySelector('#edit-role');
+  const useridInput = modalBox.querySelector('#edit-userid');
+  const updateBtn = modalBox.querySelector('#modal-update-user');
+  const cancelBtn = modalBox.querySelector('#modal-cancel-edit');
+  
+  const cleanup = () => {
+    modalOverlay.remove();
+  };
+  
+  cancelBtn.addEventListener('click', cleanup);
+  modalOverlay.addEventListener('click', (e) => {
+    if (e.target === modalOverlay) cleanup();
+  });
+  
+  updateBtn.addEventListener('click', async () => {
+    const updates = {
+      fullName: fullnameInput.value.trim(),
+      email: emailInput.value.trim(),
+      role: roleSelect.value,
+      userId: useridInput.value.trim()
+    };
+    
+    const newPassword = passwordInput.value.trim();
+    if (newPassword) {
+      updates.password = newPassword;
+    }
+    
+    updateBtn.disabled = true;
+    updateBtn.textContent = 'Updating...';
+    
+    try {
+      const response = await fetch(`/api/admin/users/${user.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates)
+      });
+      
+      const data = await response.json();
+      
+      if (data.success) {
+        alert('User updated successfully');
+        
+        cleanup();
+        loadAdminUsers();
+      } else {
+        alert('Error: ' + (data.error || 'Failed to update user'));
+        updateBtn.disabled = false;
+        updateBtn.textContent = 'Update User';
+      }
+    } catch (err) {
+      console.error('Error updating user:', err);
+      alert('Failed to update user. Please try again.');
+      updateBtn.disabled = false;
+      updateBtn.textContent = 'Update User';
+    }
+  });
 }
 
 // ===========================

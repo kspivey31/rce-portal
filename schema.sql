@@ -1,3 +1,10 @@
+-- Project Team join table (many-to-many: projects <-> users)
+CREATE TABLE IF NOT EXISTS project_team (
+  id SERIAL PRIMARY KEY,
+  project_id VARCHAR(50) REFERENCES projects(id) ON DELETE CASCADE,
+  user_id VARCHAR(50) REFERENCES users(id) ON DELETE CASCADE,
+  role_on_project VARCHAR(50)
+);
 -- RCE Portal Database Schema
 -- Run this file to initialize the database
 
@@ -28,6 +35,8 @@ CREATE TABLE IF NOT EXISTS projects (
   name VARCHAR(255) NOT NULL,
   client_id VARCHAR(50) REFERENCES clients(id),
   status VARCHAR(50) DEFAULT 'active',
+  pm_user_id VARCHAR(50) REFERENCES users(user_id),
+  start_date DATE,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

@@ -110,6 +110,10 @@
           <span class="nav-icon">📋</span>
           <span>Projects</span>
         </button>
+        <button class="nav-item" id="btn-pm">
+          <span class="nav-icon">🧑‍💼</span>
+          <span>PM View</span>
+        </button>
         <button class="nav-item" id="btn-team-tasks">
           <span class="nav-icon">👥</span>
           <span>Team Tasks</span>
@@ -258,6 +262,153 @@
             </div>
             <div class="project-items" id="emp-project-list"></div>
           </section>
+        </div>
+      </section>
+
+      <!-- PROJECT MANAGER VIEW (CLONE OF EMPLOYEE VIEW) -->
+      <section id="pm-view" class="view">
+        <div class="view-title">Projects – Project Manager View</div>
+        <div class="layout">
+          <section class="project-list">
+            <h2 style="margin-bottom:12px;">Your Managed Projects</h2>
+            <div class="project-list-header">
+              <div style="display:flex;align-items:center;gap:12px;justify-content:space-between;">
+                <div style="display:flex;align-items:center;gap:12px;">
+                  <input type="text" id="pm-project-search" placeholder="Search projects..." style="padding:6px 12px;font-size:0.85rem;border:1px solid #ccc;border-radius:4px;width:200px;" />
+                  <select id="pm-project-status-filter" style="padding:6px 8px;font-size:0.85rem;">
+                    <option value="">All Statuses</option>
+                    <option value="active">Active</option>
+                    <option value="completed">Completed</option>
+                    <option value="on-hold">On Hold</option>
+                  </select>
+                  <small id="pm-project-count"></small>
+                </div>
+                <button id="pm-add-project-btn" style="padding:8px 16px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;font-size:0.85rem;white-space:nowrap;">+ Add Project</button>
+              </div>
+            </div>
+            <div class="project-items" id="pm-project-list"></div>
+          </section>
+          <section class="detail-card">
+            <div class="detail-header">
+              <div class="detail-title">
+                <h2 id="pm-detail-title">Select a project</h2>
+                <span id="pm-detail-subtitle">Project info, billing, tasking, and communications will appear here.</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:12px;">
+                <button id="pm-delete-project-btn" style="padding:8px 16px;background:#dc3545;color:white;border:none;border-radius:4px;cursor:pointer;font-size:0.85rem;display:none;">🗑️ Delete Project</button>
+                <div class="detail-badge" id="pm-detail-badge" style="display:none;"></div>
+              </div>
+            </div>
+            <div class="tabs">
+              <div class="tab active" data-pm-tab="info">Project Info</div>
+              <div class="tab" data-pm-tab="billing">Billing</div>
+              <div class="tab" data-pm-tab="documents">Documents</div>
+              <div class="tab" data-pm-tab="tasks">Phase Tasks</div>
+              <div class="tab" data-pm-tab="tracker">Phase Tracker</div>
+              <div class="tab" data-pm-tab="subcomms">Subcontractor Comms</div>
+              <div class="tab" data-pm-tab="clientcomms">Client Comms</div>
+            </div>
+            <div class="tab-panel active" id="pm-panel-info">
+              <div class="info-grid" id="pm-info-grid"></div>
+            </div>
+            <div class="tab-panel" id="pm-panel-documents">
+              <div style="margin-bottom:16px;">
+                <h3 style="margin-top:0;">Project Documents</h3>
+                <input type="file" id="pm-doc-upload" multiple style="display:none;">
+                <div style="display:flex;gap:8px;margin-bottom:12px;">
+                  <button id="pm-doc-upload-btn" style="padding:8px 12px;font-size:0.85rem;">+ Upload Document</button>
+                  <button id="pm-doc-create-section-btn" style="padding:8px 12px;font-size:0.85rem;">+ Create Section</button>
+                </div>
+              </div>
+              <div id="pm-documents-container" style="display:flex;flex-direction:column;gap:12px;"></div>
+            </div>
+            <div class="tab-panel" id="pm-panel-billing">
+              <div class="kpi-row" id="pm-billing-kpis"></div>
+              <div id="pm-billing-details"></div>
+              <div class="badge" id="pm-dnb-badge" style="display:none;">
+                ⚠ One or more phases are above 90% of budget – review before approving more time.
+              </div>
+            </div>
+            <div class="tab-panel" id="pm-panel-tasks">
+              <div class="empty-state" id="pm-tasks-empty">
+                No tasks found for this project yet.
+              </div>
+              <div id="pm-tasks-board-wrapper" style="display:none;">
+                <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px;">
+                  Drag cards between phases. Status and comments are stored locally in this demo.
+                </div>
+                <div class="kanban-board" id="pm-tasks-board"></div>
+              </div>
+              <div id="pm-tasks-controls" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;"></div>
+            </div>
+            <div class="tab-panel" id="pm-panel-tracker">
+              <div class="empty-state" id="pm-tracker-empty">Tracker will populate from task statuses.</div>
+              <div id="pm-tracker-content" style="display:none;">
+                <div style="font-size:0.8rem;margin-bottom:12px;">
+                  Phase summary is auto-generated from project phase tasking:
+                  <span class="tag">Red = Not Started</span>
+                  <span class="tag">Yellow = In Progress</span>
+                  <span class="tag">Green = Complete</span>
+                </div>
+                <table class="phase-tracker-table">
+                  <thead>
+                    <tr>
+                      <th>Phase Title</th>
+                      <th>Progress Status</th>
+                      <th>Tasks Complete</th>
+                    </tr>
+                  </thead>
+                  <tbody id="pm-phase-tracker-body"></tbody>
+                </table>
+                <div style="margin-top:24px;border-top:1px solid var(--border);padding-top:16px;">
+                  <button id="pm-upload-erosion-btn" style="padding:8px 12px;font-size:0.85rem;margin-bottom:8px;">📄 Upload Erosion Monitoring Report</button>
+                  <div id="pm-erosion-reports-list"></div>
+                </div>
+              </div>
+            </div>
+            <div class="tab-panel" id="pm-panel-subcomms">
+              <div style="margin-bottom:20px;padding:16px;background:#f8f9fa;border-radius:8px;">
+                <h3 style="margin-top:0;margin-bottom:12px;">Create Subcontractor Request</h3>
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                  <div>
+                    <label style="display:block;margin-bottom:4px;font-weight:500;font-size:0.9rem;">Subcontractor</label>
+                    <select id="pm-sub-request-contractor" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;">
+                      <option value="">Select subcontractor...</option>
+                      <option value="surveyco">SurveyCo, LLC</option>
+                      <option value="erosion">ErosionGuard Services</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style="display:block;margin-bottom:4px;font-weight:500;font-size:0.9rem;">Request Title</label>
+                    <input id="pm-sub-request-title" type="text" placeholder="E.g., Boundary Survey" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;" />
+                  </div>
+                  <div>
+                    <label style="display:block;margin-bottom:4px;font-weight:500;font-size:0.9rem;">Due Date</label>
+                    <input id="pm-sub-request-due" type="date" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;" />
+                  </div>
+                  <button id="pm-sub-create-request-btn" style="padding:10px 16px;background:var(--primary);color:white;border:none;border-radius:4px;cursor:pointer;font-weight:600;">Send Request to Subcontractor</button>
+                </div>
+              </div>
+              <div id="pm-acknowledged-requests" style="margin-bottom:20px;"></div>
+              <h3 style="margin-bottom:12px;">Messages</h3>
+              <div class="chat-box" id="pm-sub-chat"></div>
+              <div class="chat-input-row">
+                <input id="pm-sub-input" type="text" class="small-input" placeholder="Type a note to subcontractor…" />
+                <button id="pm-sub-send" style="font-size:0.75rem;">Send</button>
+                <button id="pm-sub-simulate" style="font-size:0.75rem;margin-left:8px;background:#666;">Simulate Message</button>
+              </div>
+            </div>
+            <div class="tab-panel" id="pm-panel-clientcomms">
+              <div class="chat-box" id="pm-client-chat"></div>
+              <div class="chat-input-row">
+                <input id="pm-client-input" type="text" class="small-input" placeholder="Type a note to client…" />
+                <button id="pm-client-send" style="font-size:0.75rem;">Send</button>
+                <button id="pm-client-simulate" style="font-size:0.75rem;margin-left:8px;background:#666;">Simulate Message</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
 
           <section class="detail-card">
             <div class="detail-header">
@@ -265,7 +416,10 @@
                 <h2 id="emp-detail-title">Select a project</h2>
                 <span id="emp-detail-subtitle">Project info, billing, tasking, and communications will appear here.</span>
               </div>
-              <div class="detail-badge" id="emp-detail-badge" style="display:none;"></div>
+              <div style="display:flex;align-items:center;gap:12px;">
+                <button id="emp-delete-project-btn" style="padding:8px 16px;background:#dc3545;color:white;border:none;border-radius:4px;cursor:pointer;font-size:0.85rem;display:none;">🗑️ Delete Project</button>
+                <div class="detail-badge" id="emp-detail-badge" style="display:none;"></div>
+              </div>
             </div>
 
             <div class="tabs">
@@ -312,8 +466,9 @@
       Drag cards between phases. Status and comments are stored locally in this demo.
     </div>
     <div class="kanban-board" id="emp-tasks-board"></div>
-    <div id="emp-tasks-controls" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;"></div>
   </div>
+  
+  <div id="emp-tasks-controls" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;"></div>
 </div>
 
             <div class="tab-panel" id="emp-panel-tracker">
@@ -335,6 +490,10 @@
                   </thead>
                   <tbody id="emp-phase-tracker-body"></tbody>
                 </table>
+                <div style="margin-top:24px;border-top:1px solid var(--border);padding-top:16px;">
+                  <button id="emp-upload-erosion-btn" style="padding:8px 12px;font-size:0.85rem;margin-bottom:8px;">📄 Upload Erosion Monitoring Report</button>
+                  <div id="emp-erosion-reports-list"></div>
+                </div>
               </div>
             </div>
 
@@ -430,10 +589,7 @@
             <div class="tab-panel" id="client-panel-progress">
               <div class="kpi-row" id="client-progress-kpis"></div>
               <div class="phase-bubbles" id="client-phase-bubbles"></div>
-              <div style="margin-top:16px;">
-                <button id="client-upload-erosion-btn" style="padding:8px 12px;font-size:0.85rem;margin-bottom:8px;">📄 Upload Erosion Monitoring Report</button>
-                <div id="client-erosion-reports-list"></div>
-              </div>
+              <div id="client-erosion-reports-list" style="margin-top:16px;"></div>
             </div>
 
             <div class="tab-panel" id="client-panel-comms">
@@ -537,6 +693,7 @@
                 <select id="admin-role" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:4px;">
                   <option value="">Select Role...</option>
                   <option value="employee">Employee</option>
+                  <option value="pm">Project Manager</option>
                   <option value="client">Client</option>
                   <option value="subcontractor">Subcontractor</option>
                   <option value="admin">Administrator</option>
@@ -669,6 +826,6 @@
   </div>
 </div>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

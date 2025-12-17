@@ -58,6 +58,18 @@ INSERT INTO subcontractor_deliverables (id, subcontractor_id, project_id, projec
   ('deliv-2', 'survco', '25088', 'Project Beta', 'Site Plan', '2025-12-05', '2025-12-20', 'not-started', 0),
   ('deliv-3', 'survco', '25088', 'Project Beta', 'As-Built Documentation', '2025-12-10', '2025-12-30', 'not-started', 0);
 
+-- Insert admin user if not exists (bcrypt hash for 'admin123')
+INSERT INTO users (username, password_hash, role, user_id, full_name, is_active)
+VALUES (
+  'admin',
+  '$2b$12$JU.oY4tI0mvAaULmwMNIvuERHOD7gwrQAvEjstdX0z.OxzRBhn5hq',
+  'admin',
+  'admin',
+  'Administrator',
+  true
+)
+ON CONFLICT (username) DO NOTHING;
+
 -- Display confirmation
 SELECT 'Database seeded successfully!' as message;
 SELECT COUNT(*) as employee_count FROM employees;
